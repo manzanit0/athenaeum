@@ -1,6 +1,7 @@
 name: Release
 
-# Every push to the default branch publishes a GitHub release holding:
+# Every push to the default branch publishes a GitHub release, one minor
+# version above the last, holding:
 #
 # - Athenaeum.app, the macOS app. The steps mirror `task macos:app`,
 #   except that both binaries are built for Apple silicon and Intel and
@@ -42,11 +43,31 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Every release is one minor above the last: 0.1.0, 0.2.0, and so
+      # on. The last one is the highest X.Y.Z tag on the remote; any
+      # other tag is ignored. With none, the first release is 0.1.0. To
+      # start a new major, push its X.0.0 tag by hand.
+      #
+      # The `release` concurrency group runs one release at a time, so
+      # two pushes never work out the same version.
       - name: Work out the version
         id: version
         run: |
-          short=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Info.plist)
-          tag="v$short-build.$GITHUB_RUN_NUMBER"
+          latest=$(git ls-remote --tags --refs origin \
+            | sed 's|.*refs/tags/||' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -t. -k1,1n -k2,2n -k3,3n \
+            | tail -1 || true)
+          if [ -z "$latest" ]; then
+            short=0.1.0
+          else
+            major=${latest%%.*}
+            rest=${latest#*.}
+            minor=${rest%%.*}
+            short="$major.$((minor + 1)).0"
+          fi
+          tag="$short"
+          echo "Last release: ${latest:-none}. This release: $tag"
           echo "short=$short" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "LDFLAGS=-s -w -X main.version=$tag" >> "$GITHUB_ENV"
@@ -84,9 +105,14 @@ jobs:
       - name: Assemble and sign the bundle
         # Signed ad hoc, as `task macos:app` does: the app is neither
         # signed with a Developer ID nor notarized.
+        env:
+          SHORT: ${{ steps.version.outputs.short }}
         run: |
           cp macos/Info.plist "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$APP/Contents/Info.plist"
+          # The version in macos/Info.plist is only a placeholder for
+          # local builds; a release carries the one worked out above.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $SHORT" "$APP/Contents/Info.plist"
           cp macos/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
           codesign --force --sign - "$APP/Contents/MacOS/athenaeum-server"
           codesign --force --sign - "$APP"
@@ -112,7 +138,7 @@ jobs:
         run: |
           gh release create "$TAG" dist/* \
             --target "$GITHUB_SHA" \
-            --title "Athenaeum ${{ steps.version.outputs.short }} (build $GITHUB_RUN_NUMBER)" \
+            --title "Athenaeum ${{ steps.version.outputs.short }}" \
             --generate-notes
 
   image:
