@@ -83,11 +83,31 @@ jobs:
           npm ci
           npm run build
 
-      - name: Install Playwright
+      - name: Install the e2e dependencies
         working-directory: e2e
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
+        run: npm ci
+
+      # The browser download is the slow part of installing Playwright, so
+      # keep it between runs. The key holds the lockfile, which pins the
+      # Playwright version and with it the browser build.
+      - name: Cache the Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      # The browser's system libraries live outside the cached folder, so
+      # they are installed on every run.
+      - name: Install the Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: e2e
+        run: npx playwright install-deps chromium
 
       # Playwright starts the server itself through e2e/start-server.sh.
       - name: Run the journeys
