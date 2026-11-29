@@ -7,7 +7,7 @@
 # release's checksums and puts the `athenaeum` binary on the PATH.
 #
 # Environment:
-#   ATHENAEUM_VERSION      Release tag to install, e.g. v0.3.0.
+#   ATHENAEUM_VERSION      Release tag to install, e.g. 0.3.0.
 #                          Default: the latest release.
 #   ATHENAEUM_INSTALL_DIR  Where the binary goes. Default: the folder of
 #                          the `athenaeum` already on the PATH, so that

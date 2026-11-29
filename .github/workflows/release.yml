@@ -43,18 +43,18 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Every release is one minor above the last: v0.1.0, v0.2.0, and so
-      # on. The last one is the highest vX.Y.Z tag on the remote; any
-      # other tag is ignored. With none, the first release is v0.1.0. To
-      # start a new major, push its vX.0.0 tag by hand.
+      # Every release is one minor above the last: 0.1.0, 0.2.0, and so
+      # on. The last one is the highest X.Y.Z tag on the remote; any
+      # other tag is ignored. With none, the first release is 0.1.0. To
+      # start a new major, push its X.0.0 tag by hand.
       #
       # The `release` concurrency group runs one release at a time, so
       # two pushes never work out the same version.
       - name: Work out the version
         id: version
         run: |
-          latest=$(git ls-remote --tags --refs origin 'v*' \
-            | sed 's|.*refs/tags/v||' \
+          latest=$(git ls-remote --tags --refs origin \
+            | sed 's|.*refs/tags/||' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
             | sort -t. -k1,1n -k2,2n -k3,3n \
             | tail -1 || true)
@@ -66,7 +66,7 @@ jobs:
             minor=${rest%%.*}
             short="$major.$((minor + 1)).0"
           fi
-          tag="v$short"
+          tag="$short"
           echo "Last release: ${latest:-none}. This release: $tag"
           echo "short=$short" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
