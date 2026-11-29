@@ -5,34 +5,43 @@ API and an embedded React interface.
 
 ![The library as a shelf of covers, with categories, languages and formats to narrow it by](docs/screenshots/library.png)
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/manzanit0/athenaeum/master/install.sh | sh
-athenaeum   # http://localhost:8080, first library in ./data
-```
-
-Also available as a Docker image (`ghcr.io/manzanit0/athenaeum`, with
-calibre included) and as a macOS app on each
-[release](https://github.com/manzanit0/athenaeum/releases).
-
 ## Features
 
-- **Import** EPUB, MOBI, AZW3, PDF, DOCX, Pages and more; title, authors,
-  series, cover and other details are read from the file.
-- **Browse** as a cover grid or sortable list, search, and narrow by
-  nested categories (`History / Military`), language and format.
-- **Edit** any field and the cover, or find a cover online; files on
-  disk are renamed to match.
-- **Convert** EPUB ⇄ AZW3 and PDF/DOCX → EPUB/AZW3 with no dependencies;
-  many more formats when calibre is installed.
-- **Restore** scanned PDFs into a clean EPUB with a language model, with
-  the cost estimated and capped up front.
-- **Read** EPUB, PDF, TXT and Kindle formats in the browser.
-- **Manage a Kindle** over USB: list, remove, import and send books,
-  converting on the way and setting home-screen covers.
-- **Sync with MEGA** both ways or one way, always previewed book by book
-  before anything changes; losing versions go to a trash, not away.
-- **Multiple libraries**, each a plain folder, switchable without a
-  restart.
+- 📚 **Library**: covers or list, search, nested categories
+- 📥 **Import**: EPUB, MOBI, AZW3, PDF, DOCX, Pages; details read from the file
+- ✏️ **Edit**: details and covers, with cover search online
+- 🔄 **Convert**: EPUB ⇄ AZW3, PDF/DOCX → EPUB, no calibre needed
+- 🪄 **Restore**: scanned PDFs → clean EPUB with Claude
+- 📖 **Read**: in the browser
+- 📱 **Kindle**: send, remove and import over USB
+- ☁️ **MEGA sync**: two-way, previewed before it runs
+- 🗂️ **Libraries**: several, each a plain folder
+
+## Installation
+
+Athenaeum runs either as a **web server** you open in a browser, or as
+a **macOS app** with its own window. There is no sign-in, so keep it on a
+trusted network.
+
+### Web server (Linux, macOS)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manzanit0/athenaeum/master/install.sh | sh
+athenaeum   # http://localhost:8080, library in ./data
+```
+
+Or with Docker, which bundles calibre for extra formats:
+
+```sh
+docker run -p 8080:8080 -v athenaeum-data:/data ghcr.io/manzanit0/athenaeum
+```
+
+### macOS app
+
+Download `Athenaeum-<version>-macos-universal.zip` from the latest
+[release](https://github.com/manzanit0/athenaeum/releases), unzip it and
+move `Athenaeum.app` to Applications. It is not notarized, so allow it
+under **System Settings → Privacy & Security** the first time.
 
 ## Tech decisions
 
