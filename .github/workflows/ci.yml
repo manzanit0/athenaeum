@@ -133,6 +133,9 @@ jobs:
 
   docker:
     name: Docker build
+    # Only on pull requests: on the default branch release.yml builds and
+    # pushes the image, and saves the layer cache this job reads.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
