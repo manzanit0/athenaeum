@@ -2,16 +2,25 @@ name: CI
 
 # Checks every pull request: the Go build and tests, the web interface's
 # type check and build, the Playwright journeys and the Docker image.
+#
+# It also runs on every push to the default branch. That is not for the
+# checks themselves but for the caches: a pull request can read the caches
+# of its base branch, never those of another pull request, so without a run
+# on master every new pull request would start with cold caches.
 
 on:
   pull_request:
+  push:
+    branches: [master]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer push replaces a running pull request check, but a run on master
+  # finishes so it saves its caches.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   go:
@@ -83,11 +92,31 @@ jobs:
           npm ci
           npm run build
 
-      - name: Install Playwright
+      - name: Install the e2e dependencies
         working-directory: e2e
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
+        run: npm ci
+
+      # The browser download is the slow part of installing Playwright, so
+      # keep it between runs. The key holds the lockfile, which pins the
+      # Playwright version and with it the browser build.
+      - name: Cache the Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      # The browser's system libraries live outside the cached folder, so
+      # they are installed on every run.
+      - name: Install the Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: e2e
+        run: npx playwright install-deps chromium
 
       # Playwright starts the server itself through e2e/start-server.sh.
       - name: Run the journeys
