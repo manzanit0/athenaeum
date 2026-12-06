@@ -10,6 +10,8 @@ interface Notice {
   id: number;
   tone: Tone;
   text: string;
+  /** Takes back what the notice reports, when that can be done. */
+  undo?: () => void;
 }
 
 /** What to do while and after a background job runs. */
@@ -27,7 +29,8 @@ interface TrackAllOptions {
 
 /** The functions pages use to report progress to the reader. */
 interface Notices {
-  notify: (text: string, tone?: Tone) => void;
+  /** Shows a notice. With undo, the notice offers to take back what it reports. */
+  notify: (text: string, tone?: Tone, undo?: () => void) => void;
   track: (job: Job, options: TrackOptions) => void;
   trackAll: (jobs: Job[], options: TrackAllOptions) => void;
   attempt: (action: () => Promise<unknown>) => Promise<boolean>;
@@ -37,6 +40,7 @@ const NoticesContext = createContext<Notices | null>(null);
 
 const pollInterval = 600;
 const successLifetime = 5000;
+const undoLifetime = 12000;
 
 const toneStyles: Record<Tone, string> = {
   working: "border-ink bg-sheet text-ink",
@@ -60,17 +64,18 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const show = useCallback(
-    (id: number, tone: Tone, text: string) => {
-      setNotices((current) => [...current.filter((notice) => notice.id !== id), { id, tone, text }]);
+    (id: number, tone: Tone, text: string, undo?: () => void) => {
+      setNotices((current) => [...current.filter((notice) => notice.id !== id), { id, tone, text, undo }]);
       if (tone === "success") {
-        window.setTimeout(() => dismiss(id), successLifetime);
+        // A notice that can be taken back stays long enough to be read and reached.
+        window.setTimeout(() => dismiss(id), undo ? undoLifetime : successLifetime);
       }
     },
     [dismiss],
   );
 
   const value = useMemo<Notices>(() => {
-    const notify = (text: string, tone: Tone = "success") => show(nextId.current++, tone, text);
+    const notify = (text: string, tone: Tone = "success", undo?: () => void) => show(nextId.current++, tone, text, undo);
     const track = (job: Job, options: TrackOptions) => {
       const id = nextId.current++;
       show(id, "working", `${job.title}…`);
@@ -141,6 +146,18 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           >
             <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${toneMarks[notice.tone]}`} aria-hidden />
             <p className="min-w-0 flex-1 break-words">{notice.text}</p>
+            {notice.undo && (
+              <button
+                type="button"
+                className="shrink-0 font-medium underline underline-offset-2 hover:text-ribbon-deep"
+                onClick={() => {
+                  notice.undo?.();
+                  dismiss(notice.id);
+                }}
+              >
+                Undo
+              </button>
+            )}
             {notice.tone !== "working" && (
               <button
                 type="button"

@@ -3,6 +3,7 @@ module github.com/manzanit0/athenaeum
 go 1.27.4
 
 require (
+	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/docker/docker-agent v1.164.0
 	github.com/manzanit0/mega-cli v0.0.0-20261118091220-341e3c3e68c4
 	golang.org/x/image v0.48.0
@@ -12,7 +13,6 @@ require (
 require (
 	connectrpc.com/connect v1.19.1 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
-	github.com/anthropics/anthropic-sdk-go v1.84.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.4 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect

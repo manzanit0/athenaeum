@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/manzanit0/athenaeum/internal/catalogue"
 	"github.com/manzanit0/athenaeum/internal/convert"
 	"github.com/manzanit0/athenaeum/internal/covers"
 	"github.com/manzanit0/athenaeum/internal/device"
@@ -24,6 +25,7 @@ import (
 	"github.com/manzanit0/athenaeum/internal/preview"
 	"github.com/manzanit0/athenaeum/internal/restore"
 	"github.com/manzanit0/athenaeum/internal/store"
+	"github.com/manzanit0/athenaeum/internal/web"
 )
 
 // Setting keys stored in the database.
@@ -62,6 +64,13 @@ type Server struct {
 	// Covers searches the internet for covers; nil means Open Library and
 	// Google Books.
 	Covers *covers.Finder
+	// Catalogue looks up the details of books; nil means Open Library
+	// and Google Books.
+	Catalogue *catalogue.Catalogue
+	// Web reaches the web, which is searched for the details the
+	// catalogues do not hold, with the given key of the language model;
+	// nil means Anthropic's search and this program's reader of pages.
+	Web func(key string) web.Research
 	// Defaults holds the setting values used until the user changes them.
 	Defaults map[string]string
 	// UI is the built web interface.
@@ -83,6 +92,10 @@ type Server struct {
 	progress sync.Map
 	// coversOnce guards the creation of Covers.
 	coversOnce sync.Once
+	// catalogueOnce guards the creation of Catalogue.
+	catalogueOnce sync.Once
+	// surveys remembers what the pages of PDFs hold.
+	surveys surveys
 	// previewMu guards previewJobs.
 	previewMu sync.Mutex
 	// previewJobs maps the renditions being made to the jobs making them.
@@ -121,6 +134,9 @@ func (s *Server) table() []route {
 		{forAdmins, "GET /api/books/{id}/covers", s.findCovers},
 		{forAdmins, "POST /api/books/{id}/cover/found", s.useFoundCover},
 		{forAdmins, "GET /api/covers/{cid}", s.getFoundCover},
+		{forAdmins, "GET /api/books/{id}/gaps", s.getGaps},
+		{forAdmins, "POST /api/books/{id}/details/suggest", s.suggestDetails},
+		{forAdmins, "POST /api/books/{id}/details/check", s.suggestDetails},
 		{forAdmins, "POST /api/books/{id}/formats", s.addFormat},
 		{forReaders, "GET /api/books/{id}/formats/{format}", s.downloadFormat},
 		{forAdmins, "DELETE /api/books/{id}/formats/{format}", s.deleteFormat},
