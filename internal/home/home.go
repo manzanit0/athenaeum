@@ -95,6 +95,18 @@ func (h *Home) Use(path string) error {
 	return h.save()
 }
 
+// Add puts the library in path on the list, when it is new, and leaves
+// the one to open as it is.
+func (h *Home) Add(path string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if slices.Contains(h.list.Libraries, path) {
+		return nil
+	}
+	h.list.Libraries = append(h.list.Libraries, path)
+	return h.save()
+}
+
 // Forget removes the library in path from the list and leaves its folder
 // alone. A library named as the one to open is no longer; the caller
 // makes sure it is not open.

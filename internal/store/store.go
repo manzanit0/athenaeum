@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 	result TEXT NOT NULL DEFAULT '',
 	book_id INTEGER,
 	created_at TEXT NOT NULL,
-	finished_at TEXT NOT NULL DEFAULT ''
+	finished_at TEXT NOT NULL DEFAULT '',
+	started_by TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS tombstones (
 	path TEXT PRIMARY KEY,
@@ -126,6 +127,7 @@ var added = []column{
 	{"tombstones", "book", "TEXT NOT NULL DEFAULT ''"},
 	{"tombstones", "title", "TEXT NOT NULL DEFAULT ''"},
 	{"tombstones", "authors", "TEXT NOT NULL DEFAULT '[]'"},
+	{"jobs", "started_by", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // upgrade adds to a database created by an earlier version the columns

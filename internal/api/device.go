@@ -117,7 +117,7 @@ func (s *Server) sendToDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := fmt.Sprintf("Send %q to Kindle as %s", book.Title, strings.ToUpper(format))
-	job, err := s.startJob("send", title, &book.ID, func(ctx context.Context) (any, error) {
+	job, err := s.startJob(startedBy(r), "send", title, &book.ID, func(ctx context.Context) (any, error) {
 		return s.send(ctx, book.ID, format)
 	})
 	if err != nil {

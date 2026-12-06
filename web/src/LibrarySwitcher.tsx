@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { Libraries, LibraryEntry } from "./api";
 import { useOpener } from "./opening";
 import { Link } from "./router";
+import { useAdmin } from "./session";
 
 const itemClass =
   "flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ink/5 focus:bg-ink/5 focus:outline-none " +
@@ -47,7 +48,8 @@ function Choice({ library, onChoose }: { library: LibraryEntry; onChoose: () => 
 /**
  * The control beside the application's name that says which library is
  * open. It opens a menu of the known libraries, where choosing one
- * switches to it, with the way to add or remove libraries below them.
+ * switches to it, with the way to add or remove libraries below them
+ * for those who may.
  * The sections next to it belong to the library named here.
  */
 export function LibrarySwitcher({ libraries, onRefused }: { libraries: Libraries; onRefused: () => void }) {
@@ -55,6 +57,7 @@ export function LibrarySwitcher({ libraries, onRefused }: { libraries: Libraries
   const root = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
   const { open, dialog } = useOpener(onRefused);
+  const admin = useAdmin();
   const current = libraries.libraries.find((library) => library.state === "open");
   const items = () => Array.from(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? []);
 
@@ -125,15 +128,17 @@ export function LibrarySwitcher({ libraries, onRefused }: { libraries: Libraries
           {libraries.libraries.map((library) => (
             <Choice key={library.path} library={library} onChoose={() => choose(library)} />
           ))}
-          <Link
-            to="/libraries"
-            role="menuitem"
-            className={`${itemClass} mt-1 border-t border-rule pt-2.5`}
-            onClick={() => setShown(false)}
-          >
-            <Tick shown={false} />
-            Add or remove libraries…
-          </Link>
+          {admin && (
+            <Link
+              to="/libraries"
+              role="menuitem"
+              className={`${itemClass} mt-1 border-t border-rule pt-2.5`}
+              onClick={() => setShown(false)}
+            >
+              <Tick shown={false} />
+              Add or remove libraries…
+            </Link>
+          )}
         </div>
       )}
       {dialog}

@@ -216,7 +216,7 @@ func TestHostRunsWithoutAMissingLibrary(t *testing.T) {
 func TestHostAsksBeforeCuttingAJobShort(t *testing.T) {
 	e := newHostEnv(t, t.TempDir())
 	ended := make(chan struct{})
-	_, err := e.host.snapshot().server.startJob("test", "A long job", nil, func(ctx context.Context) (any, error) {
+	_, err := e.host.snapshot().server.startJob("", "test", "A long job", nil, func(ctx context.Context) (any, error) {
 		<-ctx.Done()
 		close(ended)
 		return nil, ctx.Err()

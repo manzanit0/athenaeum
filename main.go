@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/manzanit0/athenaeum/internal/accounts"
 	"github.com/manzanit0/athenaeum/internal/api"
 	"github.com/manzanit0/athenaeum/internal/convert"
 	"github.com/manzanit0/athenaeum/internal/device"
@@ -60,6 +61,10 @@ type config struct {
 	// modelKey is the Anthropic API key books are restored with until
 	// one is given in the interface.
 	modelKey string
+	// users makes people sign in: admins manage the books and the
+	// people, readers browse, read and download. Off, nobody signs in
+	// and everybody may do everything.
+	users bool
 	// stopOnStdinClose stops the server once its standard input closes,
 	// so a program that starts it, such as the macOS app, takes it down
 	// when it exits, however it exits.
@@ -88,18 +93,24 @@ func loadConfig() config {
 		converter:    env("ATHENAEUM_CONVERTER", "native"),
 		modelKey:     env("ANTHROPIC_API_KEY", ""),
 
+		users:            env("ATHENAEUM_USERS", "") == "1",
 		stopOnStdinClose: env("ATHENAEUM_STOP_ON_STDIN_CLOSE", "") == "1",
 	}
 }
 
-// main starts the server, or checks a running one with -healthcheck.
+// main starts the server, checks a running one with -healthcheck, or
+// lets someone who is locked out back in with -reset-password.
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check that the server is healthy and exit")
+	reset := flag.String("reset-password", "", "print a temporary password for the account with this `username` and exit")
 	flag.Parse()
 	cfg := loadConfig()
 	run := serve
 	if *healthcheck {
 		run = checkHealth
+	}
+	if *reset != "" {
+		run = func(cfg config) error { return resetPassword(cfg, *reset) }
 	}
 	if err := run(cfg); err != nil {
 		slog.Error("athenaeum failed", "error", err)
@@ -123,6 +134,36 @@ func checkHealth(cfg config) error {
 		return fmt.Errorf("unhealthy: %s", resp.Status)
 	}
 	return nil
+}
+
+// resetPassword replaces the password of an account with a temporary
+// one and prints it. It works beside a running server, which reads the
+// change before its next sign-in.
+func resetPassword(cfg config, name string) error {
+	known, err := home.Open(cfg.home)
+	if err != nil {
+		return fmt.Errorf("opening the home folder: %w", err)
+	}
+	people, err := accounts.Open(known.Dir())
+	if err != nil {
+		return err
+	}
+	password, err := people.Reset(name)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Temporary password for %s: %s\nIt works for one sign-in within 7 days, and every session of theirs has ended.\n", name, password)
+	return nil
+}
+
+// loopback reports whether addr is reachable from this machine only.
+func loopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 // openLibrary wires together the server of the library in the folder
@@ -209,6 +250,19 @@ func serve(cfg config) error {
 		return fmt.Errorf("opening the home folder: %w", err)
 	}
 	host := &api.Host{Home: known, Open: cfg.openLibrary, UI: web.FS()}
+	switch {
+	case cfg.users:
+		if host.Accounts, err = accounts.Open(known.Dir()); err != nil {
+			return fmt.Errorf("opening the accounts: %w", err)
+		}
+		if host.Accounts.Empty() {
+			slog.Warn("there is no admin yet: the first person to open this server becomes one")
+		}
+	case !loopback(cfg.addr):
+		slog.Warn("accounts are off and the server can be reached from other machines: "+
+			"anyone who reaches it can change the library; set ATHENAEUM_USERS=1 to make people sign in",
+			"addr", cfg.addr)
+	}
 	host.Start()
 	defer host.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

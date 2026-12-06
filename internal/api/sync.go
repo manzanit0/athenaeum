@@ -124,7 +124,7 @@ func (s *Server) startSync(w http.ResponseWriter, r *http.Request) {
 	if opts.DryRun {
 		title += " (preview)"
 	}
-	job, err := s.startTrackedJob("sync", title, nil, func(ctx context.Context, report func(any)) (any, error) {
+	job, err := s.startTrackedJob(startedBy(r), "sync", title, nil, func(ctx context.Context, report func(any)) (any, error) {
 		return s.Syncer.Run(ctx, folder, opts, func(p megasync.Progress) { report(p) })
 	})
 	if err != nil {

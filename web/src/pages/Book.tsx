@@ -1,5 +1,5 @@
 import { type FormEvent, Fragment, useEffect, useId, useState } from "react";
-import { api, type Book, downloadUrl, type Metadata, warningsOf } from "../api";
+import { api, type Book, type DeviceStatus, downloadUrl, type Metadata, warningsOf } from "../api";
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
@@ -7,9 +7,13 @@ import { byline, bytes, count, languageName, monthNames, publishedOn, splitList 
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
 import { Link, navigate } from "../router";
+import { useAdmin } from "../session";
 import { blank, shelfHref, viewHref } from "../shelf";
 import { usable, useSystem } from "../system";
 import { Button, buttonClass, Confirm, Field, Problem, Section, TextArea } from "../ui";
+
+/** Stands in for asking about the Kindle when the person may not use it. */
+const noDevice = async (): Promise<DeviceStatus | undefined> => undefined;
 
 /** The metadata form values, with lists held as comma separated text. */
 interface Draft {
@@ -435,7 +439,10 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
 function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; onChanged: (book?: Book) => void }) {
   const system = useSystem();
   const { notify, track, attempt } = useNotices();
-  const device = useLoad(api.device, []);
+  const admin = useAdmin();
+  const device = useLoad(admin ? api.device : noDevice, []);
+  // What a reader downloads with one press: the format most e-readers open, or else the first file.
+  const handy = book.formats.find((file) => file.format === "epub") ?? book.formats[0];
   const [confirming, setConfirming] = useState(false);
   const [finding, setFinding] = useState(false);
   const connected = device.data?.connected ?? false;
@@ -480,9 +487,21 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
         <Cover book={book} />
       )}
       <div className="mt-6 flex flex-col gap-2.5">
-        <Button variant="primary" onClick={send} disabled={!connected || !openable}>
-          Send to Kindle
-        </Button>
+        {admin && (
+          <Button variant="primary" onClick={send} disabled={!connected || !openable}>
+            Send to Kindle
+          </Button>
+        )}
+        {!admin && handy && (
+          <a href={downloadUrl(book, handy.format)} className={buttonClass("primary")}>
+            Download {handy.format.toUpperCase()}
+          </a>
+        )}
+        {!admin && openable && (
+          <Link to={`/books/${book.id}/preview`} className={buttonClass()}>
+            Read in the browser
+          </Link>
+        )}
         {device.data && !connected && (
           <p className="text-[0.87rem] text-soft">
             No Kindle is connected.{" "}
@@ -595,6 +614,7 @@ function FiledUnder({ tags }: { tags: string[] }) {
  * asks first.
  */
 export function BookPage({ id, editing }: { id: number; editing: boolean }) {
+  const admin = useAdmin();
   const book = useLoad(() => api.book(id), [id]);
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -656,9 +676,11 @@ export function BookPage({ id, editing }: { id: number; editing: boolean }) {
             Done
           </Link>
         ) : (
-          <Link to={`/books/${id}/edit`} className={buttonClass()}>
-            Edit book
-          </Link>
+          admin && (
+            <Link to={`/books/${id}/edit`} className={buttonClass()}>
+              Edit book
+            </Link>
+          )
         )}
       </header>
       <div className="grid gap-x-12 gap-y-10 md:grid-cols-[15rem_minmax(0,1fr)]">

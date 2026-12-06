@@ -69,6 +69,7 @@ export function ActivityPage() {
                 </ul>
               )}
             </div>
+            {job.by && <span className="text-soft">{job.by}</span>}
             <time className="text-soft tabular-nums">{dateTime(job.created_at)}</time>
           </li>
         ))}

@@ -97,59 +97,63 @@ func (s *Server) Handler() http.Handler {
 	return logRequests(s.routes())
 }
 
+// table lists every endpoint of a library with who may call it. Readers
+// find, read and download books; everything that changes the library,
+// reaches the Kindle, MEGA or the language model, or shows what others
+// did is for admins.
+func (s *Server) table() []route {
+	return []route{
+		{forAnyone, "GET /api/health", s.health},
+		{forReaders, "GET /api/system", s.system},
+		{forAdmins, "GET /api/settings", s.getSettings},
+		{forAdmins, "PUT /api/settings", s.putSettings},
+		{forReaders, "GET /api/books", s.listBooks},
+		{forAdmins, "POST /api/books", s.importBooks},
+		{forReaders, "GET /api/books/facets", s.facets},
+		{forAdmins, "POST /api/books/tags", s.tagBooks},
+		{forAdmins, "POST /api/books/tags/rename", s.renameTag},
+		{forReaders, "GET /api/books/{id}", s.getBook},
+		{forAdmins, "PATCH /api/books/{id}", s.patchBook},
+		{forAdmins, "DELETE /api/books/{id}", s.deleteBook},
+		{forReaders, "GET /api/books/{id}/cover", s.getCover},
+		{forAdmins, "PUT /api/books/{id}/cover", s.putCover},
+		{forAdmins, "DELETE /api/books/{id}/cover", s.deleteCover},
+		{forAdmins, "GET /api/books/{id}/covers", s.findCovers},
+		{forAdmins, "POST /api/books/{id}/cover/found", s.useFoundCover},
+		{forAdmins, "GET /api/covers/{cid}", s.getFoundCover},
+		{forAdmins, "POST /api/books/{id}/formats", s.addFormat},
+		{forReaders, "GET /api/books/{id}/formats/{format}", s.downloadFormat},
+		{forAdmins, "DELETE /api/books/{id}/formats/{format}", s.deleteFormat},
+		{forAdmins, "POST /api/books/{id}/convert", s.convertBook},
+		{forAdmins, "GET /api/books/{id}/restore", s.getRestoreOutlook},
+		{forAdmins, "POST /api/books/{id}/restore", s.restoreBook},
+		{forReaders, "GET /api/books/{id}/preview", s.getPreview},
+		{forReaders, "GET /api/books/{id}/preview/{format}/{path...}", s.getPreviewFile},
+		{forAdmins, "POST /api/library/rescan", s.rescan},
+		{forAdmins, "GET /api/restore", s.getRestoreSetup},
+		{forAdmins, "PUT /api/restore/key", s.putModelKey},
+		{forAdmins, "DELETE /api/restore/key", s.deleteModelKey},
+		{forAdmins, "GET /api/jobs", s.listJobs},
+		{forReaders, "GET /api/jobs/{id}", s.getJob},
+		{forAdmins, "GET /api/device", s.deviceStatus},
+		{forAdmins, "GET /api/device/books", s.listDeviceBooks},
+		{forAdmins, "POST /api/device/books", s.sendToDevice},
+		{forAdmins, "DELETE /api/device/books", s.deleteDeviceBook},
+		{forAdmins, "POST /api/device/import", s.importFromDevice},
+		{forAdmins, "GET /api/sync", s.syncStatus},
+		{forAdmins, "POST /api/sync", s.startSync},
+		{forAdmins, "POST /api/sync/session", s.signIn},
+		{forAdmins, "DELETE /api/sync/session", s.signOut},
+		{forReaders, "/api/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, "no such endpoint")
+		}},
+	}
+}
+
 // routes returns the handler of every endpoint, without request logging.
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", s.health)
-	mux.HandleFunc("GET /api/system", s.system)
-	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings", s.putSettings)
-
-	mux.HandleFunc("GET /api/books", s.listBooks)
-	mux.HandleFunc("POST /api/books", s.importBooks)
-	mux.HandleFunc("GET /api/books/facets", s.facets)
-	mux.HandleFunc("POST /api/books/tags", s.tagBooks)
-	mux.HandleFunc("POST /api/books/tags/rename", s.renameTag)
-	mux.HandleFunc("GET /api/books/{id}", s.getBook)
-	mux.HandleFunc("PATCH /api/books/{id}", s.patchBook)
-	mux.HandleFunc("DELETE /api/books/{id}", s.deleteBook)
-	mux.HandleFunc("GET /api/books/{id}/cover", s.getCover)
-	mux.HandleFunc("PUT /api/books/{id}/cover", s.putCover)
-	mux.HandleFunc("DELETE /api/books/{id}/cover", s.deleteCover)
-	mux.HandleFunc("GET /api/books/{id}/covers", s.findCovers)
-	mux.HandleFunc("POST /api/books/{id}/cover/found", s.useFoundCover)
-	mux.HandleFunc("GET /api/covers/{cid}", s.getFoundCover)
-	mux.HandleFunc("POST /api/books/{id}/formats", s.addFormat)
-	mux.HandleFunc("GET /api/books/{id}/formats/{format}", s.downloadFormat)
-	mux.HandleFunc("DELETE /api/books/{id}/formats/{format}", s.deleteFormat)
-	mux.HandleFunc("POST /api/books/{id}/convert", s.convertBook)
-	mux.HandleFunc("GET /api/books/{id}/restore", s.getRestoreOutlook)
-	mux.HandleFunc("POST /api/books/{id}/restore", s.restoreBook)
-	mux.HandleFunc("GET /api/books/{id}/preview", s.getPreview)
-	mux.HandleFunc("GET /api/books/{id}/preview/{format}/{path...}", s.getPreviewFile)
-	mux.HandleFunc("POST /api/library/rescan", s.rescan)
-
-	mux.HandleFunc("GET /api/restore", s.getRestoreSetup)
-	mux.HandleFunc("PUT /api/restore/key", s.putModelKey)
-	mux.HandleFunc("DELETE /api/restore/key", s.deleteModelKey)
-
-	mux.HandleFunc("GET /api/jobs", s.listJobs)
-	mux.HandleFunc("GET /api/jobs/{id}", s.getJob)
-
-	mux.HandleFunc("GET /api/device", s.deviceStatus)
-	mux.HandleFunc("GET /api/device/books", s.listDeviceBooks)
-	mux.HandleFunc("POST /api/device/books", s.sendToDevice)
-	mux.HandleFunc("DELETE /api/device/books", s.deleteDeviceBook)
-	mux.HandleFunc("POST /api/device/import", s.importFromDevice)
-
-	mux.HandleFunc("GET /api/sync", s.syncStatus)
-	mux.HandleFunc("POST /api/sync", s.startSync)
-	mux.HandleFunc("POST /api/sync/session", s.signIn)
-	mux.HandleFunc("DELETE /api/sync/session", s.signOut)
-
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "no such endpoint")
-	})
+	mount(mux, s.table())
 	mux.Handle("/", s.ui())
 	return mux
 }
@@ -298,6 +302,10 @@ func fail(w http.ResponseWriter, err error) {
 			return
 		}
 	}
+	if status, ok := accountStatus(err); ok {
+		writeError(w, status, err.Error())
+		return
+	}
 	slog.Error("request failed", "error", err)
 	writeError(w, http.StatusInternalServerError, err.Error())
 }
@@ -412,19 +420,28 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.currentSettings())
 }
 
-// startJob records a job and runs work in the background, storing its
-// outcome when it returns.
-func (s *Server) startJob(kind, title string, bookID *int64, work func(context.Context) (any, error)) (*store.Job, error) {
-	return s.startTrackedJob(kind, title, bookID, func(ctx context.Context, _ func(any)) (any, error) {
+// startedBy returns the name of who a request comes from, to keep with
+// the job it starts, or an empty string without accounts.
+func startedBy(r *http.Request) string {
+	if id := identityOf(r); id != nil {
+		return id.user.Name
+	}
+	return ""
+}
+
+// startJob records a job started by the person named by, and runs work
+// in the background, storing its outcome when it returns.
+func (s *Server) startJob(by, kind, title string, bookID *int64, work func(context.Context) (any, error)) (*store.Job, error) {
+	return s.startTrackedJob(by, kind, title, bookID, func(ctx context.Context, _ func(any)) (any, error) {
 		return work(ctx)
 	})
 }
 
 // startTrackedJob is startJob for work that says how far it has come:
 // what it passes to report is shown with the job while it runs.
-func (s *Server) startTrackedJob(kind, title string, bookID *int64,
+func (s *Server) startTrackedJob(by, kind, title string, bookID *int64,
 	work func(ctx context.Context, report func(any)) (any, error)) (*store.Job, error) {
-	job := &store.Job{Kind: kind, Title: title, BookID: bookID}
+	job := &store.Job{Kind: kind, Title: title, BookID: bookID, By: by}
 	if err := s.Store.CreateJob(job); err != nil {
 		return nil, err
 	}

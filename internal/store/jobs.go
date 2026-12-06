@@ -37,17 +37,19 @@ type Job struct {
 	CreatedAt time.Time `json:"created_at"`
 	// FinishedAt is when the job ended.
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// By names who started the job, on a server that runs with accounts.
+	By string `json:"by,omitempty"`
 }
 
 // jobColumns lists the job columns in scan order.
-const jobColumns = `id, kind, title, status, error, result, book_id, created_at, finished_at`
+const jobColumns = `id, kind, title, status, error, result, book_id, created_at, finished_at, started_by`
 
 // scanJob reads a job row from sc.
 func scanJob(sc scanner) (*Job, error) {
 	var j Job
 	var result, created, finished string
 	var bookID sql.NullInt64
-	err := sc.Scan(&j.ID, &j.Kind, &j.Title, &j.Status, &j.Error, &result, &bookID, &created, &finished)
+	err := sc.Scan(&j.ID, &j.Kind, &j.Title, &j.Status, &j.Error, &result, &bookID, &created, &finished, &j.By)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -72,8 +74,8 @@ func scanJob(sc scanner) (*Job, error) {
 func (s *Store) CreateJob(j *Job) error {
 	j.Status = JobRunning
 	j.CreatedAt = time.Now().UTC()
-	res, err := s.db.Exec(`INSERT INTO jobs (kind, title, status, book_id, created_at)
-		VALUES (?, ?, ?, ?, ?)`, j.Kind, j.Title, j.Status, j.BookID, formatTime(j.CreatedAt))
+	res, err := s.db.Exec(`INSERT INTO jobs (kind, title, status, book_id, created_at, started_by)
+		VALUES (?, ?, ?, ?, ?, ?)`, j.Kind, j.Title, j.Status, j.BookID, formatTime(j.CreatedAt), j.By)
 	if err != nil {
 		return err
 	}
