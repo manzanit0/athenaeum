@@ -55,6 +55,41 @@ test("suggests the details of a book that has none, and saves the ones that are 
   await expect(page.getByRole("button", { name: "Suggest details with Claude" })).toBeVisible();
 });
 
+test("searches the web for a book the catalogues do not hold, and says what it is doing", async ({ page, request }) => {
+  await request.put("/api/restore/key", { data: { key: "sk-ant-test" } });
+  const book = await addBook(request, "lead-line.pdf");
+  await request.patch(`/api/books/${book.id}`, { data: { title: "Nothing" } });
+  await page.goto(`/books/${book.id}`);
+  await page.getByRole("button", { name: "Suggest details with Claude" }).click();
+
+  // While it works, what it is doing now, under it what it has done.
+  await expect(page.getByRole("status")).toContainText(/Searching the web for “Nothing book”…|Reading saltmarshbooks\.example…/);
+  await expect(page.getByRole("list", { name: "What was done" })).toContainText("Searched the catalogues by ISBN 9780306406157: nothing found");
+
+  // What the web gave names the page it is from, and what the page does not print is left out.
+  const found = page.getByRole("region", { name: "Suggested details" });
+  await expect(found.getByText("Read from 1 page of the book and found on the web. Nothing is saved yet.")).toBeVisible();
+  await expect(found.getByRole("checkbox")).toHaveCount(2);
+  await expect(found.getByRole("listitem").filter({ hasText: "Publisher" })).toContainText("Saltmarsh Books");
+  await expect(found.getByRole("link", { name: "saltmarshbooks.example" }).first()).toHaveAttribute(
+    "href",
+    "https://www.saltmarshbooks.example/the-quiet-tide",
+  );
+  await expect(found.getByRole("checkbox", { name: /ISBN/ })).toHaveCount(0);
+
+  // The steps it took wait behind one line.
+  await found.getByText("What Claude did").click();
+  const steps = found.getByRole("list", { name: "What was done" }).getByRole("listitem");
+  await expect(steps).toHaveText([
+    "Read page 1 of the book",
+    "Searched the catalogues by ISBN 9780306406157: nothing found",
+    "Searched the web for “Nothing book”: 1 page",
+    "Read saltmarshbooks.example",
+  ]);
+  await found.getByRole("button", { name: "Save 2 details" }).click();
+  await expect(page.getByText("Saltmarsh Books")).toBeVisible();
+});
+
 test("makes the EPUB a book lacks, and an AZW3 from it", async ({ page, request }) => {
   const book = await addBook(request, "tide-tables.pdf");
   await page.goto(`/books/${book.id}`);

@@ -16,7 +16,7 @@ import {
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
-import { fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, useDetailsJob } from "../Gaps";
+import { fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, Trail, useDetailsJob } from "../Gaps";
 import { byline, bytes, count, dollars, languageName, monthNames, publishedOn, splitList } from "../format";
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
@@ -261,7 +261,7 @@ function DetailsForm({
       return;
     }
     if (details.suggestions.length === 0) {
-      setVerdict(matchSentence(details.matches) || "Nothing in the book or the catalogues could be checked against.");
+      setVerdict(matchSentence(details.matches) || "Nothing in the book, the catalogues or on the web could be checked against.");
       return;
     }
     setFound(details);
@@ -303,7 +303,7 @@ function DetailsForm({
   const marks = Object.keys(applied).length;
   const mark = (field: DetailField, hint?: string) => ({ marked: Boolean(applied[field]), hint: applied[field]?.note ?? hint });
   const aside = check.running ? (
-    <span role="status">Reading the book…</span>
+    <span role="status">{check.progress?.now ?? "Reading the book"}…</span>
   ) : marks > 0 ? (
     <>
       {count(marks, "detail")} from the check, not saved yet ·{" "}
@@ -360,6 +360,7 @@ function DetailsForm({
             {readFrom(found)} {matchSentence(found.matches)} Nothing is changed yet.
           </p>
           <SuggestionList suggestions={found.suggestions} skipped={skipped} onSkipped={setSkipped} />
+          <Trail steps={found.steps} />
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <Button variant="primary" onClick={() => use(chosen)} disabled={chosen.length === 0}>
               Use {count(chosen.length, "detail")} in the form

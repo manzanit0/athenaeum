@@ -4,6 +4,8 @@ import {
   type Book,
   type DetailField,
   type DetailsOutlook,
+  type DetailsProgress,
+  detailsProgressOf,
   type Job,
   type Metadata,
   type SuggestedDetails,
@@ -78,8 +80,9 @@ export function useDetailsJob(
   bookId: number,
   kind: "details" | "check",
   onEnd: (details: SuggestedDetails | undefined, problem: string) => void,
-): { running: boolean; follow: (job: Job) => void } {
+): { running: boolean; progress?: DetailsProgress; follow: (job: Job) => void } {
   const [jobId, setJobId] = useState<number>();
+  const [progress, setProgress] = useState<DetailsProgress>();
   const end = useRef(onEnd);
   end.current = onEnd;
 
@@ -106,11 +109,16 @@ export function useDetailsJob(
     let current = true;
     const timer = window.setInterval(async () => {
       const job = await api.job(jobId).catch(() => undefined);
-      if (!current || !job || job.status === "running") {
+      if (!current || !job) {
+        return;
+      }
+      if (job.status === "running") {
+        setProgress(detailsProgressOf(job));
         return;
       }
       window.clearInterval(timer);
       setJobId(undefined);
+      setProgress(undefined);
       end.current(suggestedDetailsOf(job), sentence(job.error));
     }, pollInterval);
     return () => {
@@ -119,7 +127,7 @@ export function useDetailsJob(
     };
   }, [jobId]);
 
-  return { running: jobId !== undefined, follow: (job) => setJobId(job.id) };
+  return { running: jobId !== undefined, progress, follow: (job) => setJobId(job.id) };
 }
 
 /** Asks for the key of the language model, which is needed once. */
@@ -152,10 +160,52 @@ export function KeyForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-/** Says where what was found is from: the pages that were read and the catalogues that hold the book. */
+/** Says where what was found is from: the pages that were read, the catalogues that hold the book, and the web. */
 export function readFrom(found: SuggestedDetails): string {
-  const where = found.found.length > 0 ? ` and found in ${found.found.join(" and ")}` : "";
-  return found.pages > 0 ? `Read from ${count(found.pages, "page")} of the book${where}.` : `Looked up${where || " in the catalogues"}.`;
+  const where = [
+    found.found.length > 0 ? `in ${found.found.join(" and ")}` : "",
+    found.suggestions.some((suggestion) => suggestion.url) ? "on the web" : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  if (found.pages > 0) {
+    return `Read from ${count(found.pages, "page")} of the book${where && ` and found ${where}`}.`;
+  }
+  return where ? `Found ${where}.` : "Looked up in the catalogues.";
+}
+
+/** What is being done to find the details of a book, and what was done before it, while the search runs. */
+export function Doing({ progress }: { progress?: DetailsProgress }) {
+  return (
+    <>
+      <span role="status">{progress?.now ?? "Reading the book"}…</span>
+      {progress && progress.steps.length > 0 && <Steps steps={progress.steps} />}
+    </>
+  );
+}
+
+/** What was done to find the details of a book, one step to a line. */
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <ol aria-label="What was done" className="mt-2 space-y-0.5 text-[0.87rem] text-soft">
+      {steps.map((step, index) => (
+        <li key={index}>{step}</li>
+      ))}
+    </ol>
+  );
+}
+
+/** What was done to find the details of a book, folded away until it is asked for. */
+export function Trail({ steps }: { steps: string[] }) {
+  if (steps.length === 0) {
+    return null;
+  }
+  return (
+    <details className="mt-3 text-[0.87rem] text-soft">
+      <summary className="cursor-pointer rounded-sm hover:text-ink">What Claude did</summary>
+      <Steps steps={steps} />
+    </details>
+  );
 }
 
 /**
@@ -195,7 +245,18 @@ export function SuggestionList({
                 {shownDetail(suggestion.field, suggestion.value)}
               </span>
               <span className="mt-0.5 block text-[0.87rem] text-soft">
-                {suggestion.source}
+                {suggestion.url ? (
+                  <a
+                    href={suggestion.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-sm underline underline-offset-2 hover:text-ink"
+                  >
+                    {suggestion.source}
+                  </a>
+                ) : (
+                  suggestion.source
+                )}
                 {suggestion.replaces && ` · Instead of “${shownDetail(suggestion.field, suggestion.replaces)}”`}
               </span>
             </span>
@@ -272,6 +333,7 @@ export function SuggestDetails({
       <section aria-label="Suggested details" className="mb-10 max-w-[62ch]">
         <p className="text-soft">{readFrom(found)} Nothing is saved yet.</p>
         <SuggestionList suggestions={found.suggestions} skipped={skipped} onSkipped={setSkipped} />
+        <Trail steps={found.steps} />
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <Button variant="primary" onClick={save} disabled={chosen.length === 0}>
             Save {count(chosen.length, "detail")}
@@ -286,10 +348,14 @@ export function SuggestDetails({
 
   return (
     <div className="mb-10 max-w-[62ch]">
-      <p className="text-soft">
+      <div className="text-soft">
         {lead && `${lead} `}
-        {reading && <span role="status">Reading the book…</span>}
-        {phase === "none" && <span role="status">Nothing was found in the book or the catalogues.</span>}
+        {reading && <Doing progress={search.progress} />}
+        {phase === "none" && (
+          <span role="status">
+            Nothing was found in the book, the catalogues or on the web.{" "}
+          </span>
+        )}
         {!reading && (phase === "idle" || phase === "key") && (
           <button
             type="button"
@@ -300,7 +366,8 @@ export function SuggestDetails({
           </button>
         )}
         {!reading && phase === "idle" && outlook.configured && ` · about ${dollars((outlook.cost_low + outlook.cost_high) / 2)}`}
-      </p>
+        {phase === "none" && found && <Trail steps={found.steps} />}
+      </div>
       {phase === "key" && (
         <KeyForm
           onSaved={() => {

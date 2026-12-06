@@ -25,6 +25,7 @@ import (
 	"github.com/manzanit0/athenaeum/internal/preview"
 	"github.com/manzanit0/athenaeum/internal/restore"
 	"github.com/manzanit0/athenaeum/internal/store"
+	"github.com/manzanit0/athenaeum/internal/web"
 )
 
 // Setting keys stored in the database.
@@ -66,6 +67,10 @@ type Server struct {
 	// Catalogue looks up the details of books; nil means Open Library
 	// and Google Books.
 	Catalogue *catalogue.Catalogue
+	// Web reaches the web, which is searched for the details the
+	// catalogues do not hold, with the given key of the language model;
+	// nil means Anthropic's search and this program's reader of pages.
+	Web func(key string) web.Research
 	// Defaults holds the setting values used until the user changes them.
 	Defaults map[string]string
 	// UI is the built web interface.

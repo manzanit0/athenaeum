@@ -21,7 +21,7 @@ var Book = catalogue.Record{
 
 // Catalogue returns a catalogue with one source, which answers the
 // same way every time: with its one book. A search for the title
-// "Nothing" finds no book, and one for "Unreachable" fails, as a
+// "Nothing" or "Nowhere" finds no book, and one for "Unreachable" fails, as a
 // website that cannot be reached does.
 func Catalogue() *catalogue.Catalogue {
 	return &catalogue.Catalogue{Sources: []catalogue.Source{source{}}}
@@ -38,7 +38,7 @@ func (source) Look(_ context.Context, q catalogue.Query) ([]catalogue.Record, er
 	switch q.Title {
 	case "Unreachable":
 		return nil, errors.New("connection refused")
-	case "Nothing":
+	case "Nothing", "Nowhere":
 		return nil, nil
 	}
 	record := Book

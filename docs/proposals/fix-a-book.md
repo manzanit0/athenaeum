@@ -10,6 +10,7 @@ A book that is missing its cover, its details or an EPUB says so on its own page
 - **Nothing anywhere else.** No list of books to fix, no mark on the shelves, no new section, no new page, no button on books that are complete. A book with nothing missing looks as it does today.
 - **One action per gap.** Each link opens one small step with one main button. Everything rarer is one level down, or in "Edit book" where it already is.
 - **Empty is filled, replacements are shown.** Suggested details fill what is empty; the one case that replaces something, a title that is a file name, shows what it replaces.
+- **Book first, then catalogues, then the web.** Claude reads the book's own pages, looks it up in Open Library and Google Books, and only when details are still missing searches the web. The page says what it is doing as it goes, and keeps the steps behind "What Claude did".
 - **Checking is asked for, not offered.** A book whose details are filled in but may be wrong is checked from "Edit book": "Check details with Claude" compares them with what the book prints. It is the one link that is always there, and it is where details are changed anyway.
 - **Easy to ignore, easy to take back.** A link costs nothing to leave alone. Every change says "Undo".
 - **Four journeys**: the book page, the cover, the details, the EPUB. Fixing several books, and a list of them, are left for later.
@@ -103,9 +104,11 @@ A second round of reading asked a narrower question: how do products known for s
 | Nothing is looked up until asked | The page does not search for covers or call Claude when it opens. | HAX G7; cost |
 | Covers: four at most, best first and chosen | One press of "Use this cover" takes the closest; pressing another cover chooses that one. | Apple machine learning; Hick's law |
 | Empty is filled, a replacement is shown | Suggestions fill empty details. A title that looks like a file name is the one thing replaced, and the row shows what it replaces. | Audiobookshelf, Grimmory, Paperless-ngx, calibre |
-| Every suggestion names its source | "Title page, page 3", "Open Library, by ISBN", in small type at the end of the row. | Apple machine learning; HAX G11 |
-| No guesses, no invented text | A detail Claude is not sure of is left out. A description comes from the book's blurb or a catalogue record. Categories are not suggested. | Apple machine learning; HAX G10 |
-| The model reads and judges, code writes | Claude gets narrow tools: read pages, search the catalogues, suggest a detail. ISBNs are checked and dates parsed by code before anything is shown. | Restore's existing design |
+| Every suggestion names its source | "Title page, page 3", "Open Library, by ISBN", or the website, linked to the page, in small type at the end of the row. | Apple machine learning; HAX G11 |
+| The web is the last resort | Searched only after the book and the catalogues, and only for what is still missing. It fills gaps and never replaces what is written down. | Cost; edition mix-ups |
+| The work is visible | While Claude works the line names the step under way and lists the steps done. Afterwards they fold behind "What Claude did". | HAX G2; Apple machine learning |
+| No guesses, no invented text | A detail Claude is not sure of is left out. A description comes from the book's blurb, a catalogue record or a page of the web that prints it. Categories are not suggested. | Apple machine learning; HAX G10 |
+| The model reads and judges, code writes | Claude gets narrow tools: read pages, search the catalogues, search the web, read a web page, suggest a detail. ISBNs are checked, dates parsed and web values matched against the page by code before anything is shown. | Restore's existing design |
 | Cost before spending | The details link carries its cost. Converting with Claude opens today's Restore page, which shows pages, estimate and ceiling first. | Restore |
 | Undo | The notice after a change says "Undo". Activity keeps "Put back" for 30 days. | Apple machine learning; HAX G9; Zotero |
 | No dismissal control | A link that is not wanted is left alone. | HAX G8; GitHub suggested changes |
@@ -183,11 +186,12 @@ Claude reads the pages that say what a book is, looks it up, and the suggestions
 
 *Step 3: the suggestions, in place.*
 
-1. "Suggest details with Claude · about $0.05" starts it. The line reads "Reading the book…" for under a minute; the page can be left, and Activity shows it.
+1. "Suggest details with Claude · about $0.05" starts it. The line says what Claude is doing, for under a minute; the page can be left, and Activity shows it.
 2. Claude reads the first 8 pages and the last 4, where the title page, the copyright page and the blurb are. It searches Open Library and Google Books by the ISBN it found, or by title and author.
-3. The suggestions take the place of the line: a row per detail with its value and, in small type, where it is from. All are ticked.
-4. A row that replaces something says "Instead of" and what.
-5. "Save 7 details" saves the ticked rows; the notice offers "Undo". "Discard" puts the line back.
+3. If details are still missing, Claude searches the web and reads the pages that describe the book. See [When the catalogues hold nothing](#when-the-catalogues-hold-nothing).
+4. The suggestions take the place of the line: a row per detail with its value and, in small type, where it is from. All are ticked.
+5. A row that replaces something says "Instead of" and what.
+6. "Save 7 details" saves the ticked rows; the notice offers "Undo". "Discard" puts the line back.
 
 Details Claude is not sure of, and details nothing was found for, have no row.
 
@@ -195,8 +199,26 @@ What can go wrong:
 
 - **The book and the catalogue disagree**, on the year for instance: the book's own pages win.
 - **The catalogue record is another edition**: publisher, date and ISBN are taken only from a record matched by ISBN. A match by title and author gives the description alone.
-- **Nothing is found**: the line says "Nothing was found in the book or the catalogues." and keeps the link to "Edit book".
+- **Nothing is found**: the line says "Nothing was found in the book, the catalogues or on the web.", with the steps taken folded under it, and keeps the link to "Edit book".
 - **The file has no pages that can be read**: the search runs on the title and author alone.
+
+### When the catalogues hold nothing
+
+Open Library and Google Books miss many books: small presses, older printings, books in other languages. For those, Claude searches the web on its own.
+
+![The line says Claude is reading a website, with the steps done so far under it](fix-a-book/details-web-working.png)
+
+*While it works: what Claude is doing now, and under it what it has done.*
+
+![Two details from a publisher's page, each linked to it, with the steps Claude took unfolded](fix-a-book/details-web.png)
+
+*What the web gave: each value links to the page it is from. "What Claude did" unfolds the steps.*
+
+- **Order**: the book's pages first, then the catalogues, then the web. The web is not searched before the catalogues, and not at all when they gave everything.
+- **Evidence**: a value from the web is kept only if the page Claude read prints it. The row names the website and links to the page.
+- **Trust**: the web fills in what is missing. In a check it can confirm a detail, and it never replaces one that is written down.
+- **Limits**: 4 searches and 6 pages for one book, inside the same cost limit, which is now at least $1.
+- **Feedback**: the line names the step under way ("Searching the web for …", "Reading example.org"). The steps done are listed under it, and stay behind "What Claude did" once the suggestions are shown.
 
 ## Journey 4: an EPUB
 
@@ -243,7 +265,8 @@ The screenshots are of the application running against its stand-in for the mode
 
 - **Checks** are functions from a book and its files to its gaps, in `internal/fix`. `GET /api/books/{id}/gaps` gives the result to admins, with what suggesting details would cost. Nothing is stored and no list is kept.
 - **Cover** reuses `internal/covers` and the `CoverFinder` dialog, with the fields folded and the first result chosen.
-- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_details`. Every suggestion names its source, a page that was shown or a catalogue record, and code checks it against that source. `POST /api/books/{id}/details/suggest` starts the job, which ends with the suggestions; saving them is an ordinary `PATCH /api/books/{id}`. Catalogues (Open Library, Google Books) are in `internal/catalogue`. Pages are read from a PDF, or failing that from the first and last documents of an EPUB; other formats go by the catalogues.
+- **Details** follow `internal/restore`: a session on docker-agent with five tools: `read_pages`, `search_catalogues`, `search_web`, `read_web_page` and `suggest_details`. Every suggestion names its source, a page that was shown, a catalogue record or a page of the web, and code checks it against that source. `POST /api/books/{id}/details/suggest` starts the job, which ends with the suggestions; saving them is an ordinary `PATCH /api/books/{id}`. Catalogues (Open Library, Google Books) are in `internal/catalogue`. Pages are read from a PDF, or failing that from the first and last documents of an EPUB; other formats go by the catalogues.
+- **The web** is searched with Anthropic's web search tool, on the same API key, in `internal/restore/research.go`. Pages are fetched by the server itself in `internal/web`, which connects to public addresses only. The job reports each step as progress, which the page polls.
 - **The check** is the same session with a second set of rules: `POST /api/books/{id}/details/check`. It may suggest a value for a detail the book has, under the evidence rule above, and reports the details it found to be right. The form holds what is chosen until it is saved.
 - **EPUB** is today's convert and restore. "Make one" converts to EPUB and then to AZW3; restore adds an AZW3 too.
 - **Undo** is the "Undo" in the notice after a cover or details change. It puts back what the page had before the change.
@@ -261,7 +284,7 @@ The journeys assume the first answer to each.
 | --- | --- | --- |
 | Is a small cover prompted for, or only a missing one? | Both, under 300 pixels on the shorter side | Only a missing one; a small cover is changed from "Edit book" |
 | Is the source of each suggestion shown, or a hover away? | Shown, in small type | On hover, which makes the list plainer and the sources harder to find |
-| Does Claude ever write a description? | No. Blurb or catalogue only | Offer one, marked as written by Claude and unticked |
+| Does Claude ever write a description? | No. Blurb, catalogue or a web page that prints it | Offer one, marked as written by Claude and unticked |
 | Are categories suggested? | No | Only ones the library already has |
 | Can a prompt be switched off for a book? | No. It is one line and is left alone | "Do not suggest for this book" inside the cover dialog |
 | Does "Make one with Claude…" take sources other than PDF? | No, PDF only at first, as Restore | Word documents next; MOBI needs a reader first |

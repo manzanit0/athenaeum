@@ -217,6 +217,7 @@ func (cfg config) newServer(dir string, st *store.Store) (*api.Server, error) {
 		Model:     restoreModel(),
 		Covers:    coverFinder(),
 		Catalogue: bookCatalogue(),
+		Web:       bookWeb(),
 		ModelKey:  cfg.modelKey,
 		Defaults: map[string]string{
 			api.SettingMegaFolder: megasync.Normalize(cfg.megaFolder),

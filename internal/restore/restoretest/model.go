@@ -20,6 +20,7 @@ import (
 	"github.com/docker/docker-agent/pkg/tools"
 
 	"github.com/manzanit0/athenaeum/internal/restore"
+	"github.com/manzanit0/athenaeum/internal/web/webtest"
 )
 
 // Patterns of what the stand-in reads in a conversation.
@@ -45,6 +46,12 @@ var (
 	record = regexp.MustCompile(`(?m)^(r\d+) \| `)
 	// held matches a detail a record holds.
 	held = regexp.MustCompile(`(?m)^    (\w+): `)
+	// listedPage matches the address of the first page a search of the
+	// web lists.
+	listedPage = regexp.MustCompile(`^(https?://\S+) \| `)
+	// readPage matches the identifier a page of the web is given when it
+	// is read.
+	readPage = regexp.MustCompile(`^(w\d+) \| `)
 )
 
 // ISBN is the number the stand-in reads on the first page it is shown
@@ -164,7 +171,7 @@ func (m *Model) next(messages []chat.Message, kit []tools.Tool) []tools.ToolCall
 		}
 	}
 	if offered(kit, restore.ToolSuggestDetails) {
-		return details(prompt, results, made)
+		return details(prompt, results, made, offered(kit, restore.ToolSearchWeb))
 	}
 	if offered(kit, restore.ToolSetHeadings) {
 		var calls []tools.ToolCall
@@ -235,8 +242,11 @@ func (m *Model) next(messages []chat.Message, kit []tools.Tool) []tools.ToolCall
 // title the book is filed under when it has no pages, and suggests
 // every detail the first record holds. It asks for the ISBN to be
 // taken from the page, and for a detail nobody asked for, which is
-// turned down.
-func details(prompt string, results []string, made map[string]int) []tools.ToolCall {
+// turned down. When the catalogues hold no record and it has the web,
+// it searches that for the title, reads the first page listed, and
+// suggests what the page says, with an ISBN the page does not print,
+// which is turned down.
+func details(prompt string, results []string, made map[string]int, onWeb bool) []tools.ToolCall {
 	page := 0
 	if match := showable.FindStringSubmatch(prompt); match != nil {
 		page, _ = strconv.Atoi(match[1])
@@ -258,6 +268,29 @@ func details(prompt string, results []string, made map[string]int) []tools.ToolC
 	}
 	found := results[len(results)-1]
 	match := record.FindStringSubmatch(found)
+	if match == nil && onWeb {
+		switch {
+		case made[restore.ToolSearchWeb] == 0:
+			title := ""
+			if filedAs := filed.FindStringSubmatch(prompt); filedAs != nil {
+				title, _ = strconv.Unquote(`"` + filedAs[1] + `"`)
+			}
+			return []tools.ToolCall{call(restore.ToolSearchWeb, restore.WebSearchArgs{Query: title + " book"})}
+		case made[restore.ToolReadWebPage] == 0:
+			if page := listedPage.FindStringSubmatch(found); page != nil {
+				return []tools.ToolCall{call(restore.ToolReadWebPage, restore.WebReadArgs{URL: page[1]})}
+			}
+		default:
+			if page := readPage.FindStringSubmatch(found); page != nil {
+				return []tools.ToolCall{call(restore.ToolSuggestDetails, restore.SuggestArgs{Details: []restore.DetailArgs{
+					{Field: restore.FieldAuthors, Value: webtest.Author, Web: page[1]},
+					{Field: restore.FieldPublisher, Value: webtest.Publisher, Web: page[1]},
+					{Field: restore.FieldPublished, Value: webtest.Published, Web: page[1]},
+					{Field: restore.FieldISBN, Value: ISBN, Web: page[1]},
+				}})}
+			}
+		}
+	}
 	if match == nil {
 		return []tools.ToolCall{call(restore.ToolSuggestDetails, restore.SuggestArgs{Details: []restore.DetailArgs{}})}
 	}

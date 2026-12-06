@@ -15,6 +15,7 @@ import (
 	"github.com/manzanit0/athenaeum/internal/fix"
 	"github.com/manzanit0/athenaeum/internal/restore"
 	"github.com/manzanit0/athenaeum/internal/store"
+	"github.com/manzanit0/athenaeum/internal/web"
 )
 
 // How an EPUB can be made for a book that has none.
@@ -39,8 +40,9 @@ const (
 	// detailsPageHigh is the most a page costs to read.
 	detailsPageHigh = 0.012
 	// detailsLeastLimit is the least the search is allowed to cost
-	// before it is stopped.
-	detailsLeastLimit = 0.5
+	// before it is stopped: enough for the web to be searched when the
+	// book and the catalogues give too little.
+	detailsLeastLimit = 1
 )
 
 // surveys remembers what the pages of PDFs hold, so that a book page
@@ -121,6 +123,19 @@ func (s *Server) catalogue() *catalogue.Catalogue {
 		}
 	})
 	return s.Catalogue
+}
+
+// web returns the web for the language model to look a book up on, or
+// nil when the key of the model is not known.
+func (s *Server) web() web.Research {
+	key, err := s.modelKey()
+	switch {
+	case err != nil || key == "":
+		return nil
+	case s.Web != nil:
+		return s.Web(key)
+	}
+	return restore.Research(key, restore.DefaultModel)
 }
 
 // detailsOutlook works out what looking up the details of book would
@@ -211,8 +226,8 @@ func (s *Server) suggestDetails(w http.ResponseWriter, r *http.Request) {
 	if check {
 		kind, title = "check", fmt.Sprintf("Check the details of %q", book.Title)
 	}
-	job, err := s.startJob(startedBy(r), kind, title, &book.ID, func(ctx context.Context) (any, error) {
-		return s.lookUp(ctx, book.ID, outlook.Limit, check)
+	job, err := s.startTrackedJob(startedBy(r), kind, title, &book.ID, func(ctx context.Context, report func(any)) (any, error) {
+		return s.lookUp(ctx, book.ID, outlook.Limit, check, report)
 	})
 	if err != nil {
 		fail(w, err)
@@ -223,8 +238,10 @@ func (s *Server) suggestDetails(w http.ResponseWriter, r *http.Request) {
 
 // lookUp has the language model look up the details of the book with
 // the given ID, and with check also compare the details it has with
-// the book. It is stopped once it has cost limit dollars.
-func (s *Server) lookUp(ctx context.Context, id int64, limit float64, check bool) (*restore.Suggestions, error) {
+// the book. Where the book and the catalogues leave details open, it
+// searches the web. It is stopped once it has cost limit dollars, and
+// tells report what it is doing.
+func (s *Server) lookUp(ctx context.Context, id int64, limit float64, check bool, report func(any)) (*restore.Suggestions, error) {
 	book, err := s.Store.Book(id)
 	if err != nil {
 		return nil, err
@@ -236,6 +253,7 @@ func (s *Server) lookUp(ctx context.Context, id int64, limit float64, check bool
 	opts := restore.DetailOptions{
 		Model: model, Metadata: book.Metadata, ReplaceTitle: fix.FileNameTitle(book.Title),
 		Catalogue: s.catalogue(), Limit: limit, Check: check,
+		Web: s.web(), Progress: func(p restore.DetailProgress) { report(p) },
 	}
 	// The PDF shows the pages as they were printed; an EPUB shows its first and last documents.
 	for _, format := range []string{"pdf", "epub"} {

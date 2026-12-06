@@ -181,6 +181,8 @@ export interface Suggestion {
   value: string;
   /** Where the value is from, in words. */
   source: string;
+  /** The page of the web the value is from, when it is from one. */
+  url?: string;
   /** The value the book has now, when it has one. */
   replaces?: string;
 }
@@ -194,14 +196,32 @@ export interface SuggestedDetails {
   pages: number;
   /** The catalogues the book was found in. */
   found: string[];
+  /** What was done to find the details, in order. */
+  steps: string[];
   cost: number;
+}
+
+/** How far looking up the details of a book has come. */
+export interface DetailsProgress {
+  /** What is being done, in words. */
+  now: string;
+  /** What was done, in order. */
+  steps: string[];
+}
+
+/** Returns how far a running search for details has come, when it has said. */
+export function detailsProgressOf(job: Job): DetailsProgress | undefined {
+  const progress = job.progress as unknown as Partial<DetailsProgress> | undefined;
+  return (job.kind === "details" || job.kind === "check") && progress?.now
+    ? { now: progress.now, steps: progress.steps ?? [] }
+    : undefined;
 }
 
 /** Returns what a finished search for the details of a book found. */
 export function suggestedDetailsOf(job: Job): SuggestedDetails | undefined {
   const found = job.result as Partial<SuggestedDetails> | undefined;
   return (job.kind === "details" || job.kind === "check") && job.status === "done" && Array.isArray(found?.suggestions)
-    ? { ...(found as SuggestedDetails), matches: found.matches ?? [] }
+    ? { ...(found as SuggestedDetails), matches: found.matches ?? [], steps: found.steps ?? [] }
     : undefined;
 }
 

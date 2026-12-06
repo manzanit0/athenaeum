@@ -81,6 +81,8 @@ func TestSuggestDetailsNeedsAKeyAndLeavesTheBookAsItIs(t *testing.T) {
 		} `json:"suggestions"`
 		// Pages is how many pages were read.
 		Pages int `json:"pages"`
+		// Steps lists what was done.
+		Steps []string `json:"steps"`
 		// Cost is what the search cost.
 		Cost float64 `json:"cost"`
 	}
@@ -94,6 +96,9 @@ func TestSuggestDetailsNeedsAKeyAndLeavesTheBookAsItIs(t *testing.T) {
 	}
 	if result.Pages != 1 || result.Cost <= 0 || found["publisher"] != "Pendeen Press" || found["isbn"] != restoretest.ISBN {
 		t.Errorf("result = %+v, want a publisher and an ISBN after reading a page", result)
+	}
+	if len(result.Steps) != 2 || result.Steps[0] != "Read page 1 of the book" {
+		t.Errorf("steps = %q, want the page read and the catalogues searched", result.Steps)
 	}
 	if _, ok := found["title"]; ok {
 		t.Error("a title was suggested for a book whose title is fine")

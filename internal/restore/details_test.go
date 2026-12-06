@@ -12,6 +12,7 @@ import (
 	"github.com/manzanit0/athenaeum/internal/meta"
 	"github.com/manzanit0/athenaeum/internal/restore"
 	"github.com/manzanit0/athenaeum/internal/restore/restoretest"
+	"github.com/manzanit0/athenaeum/internal/web/webtest"
 )
 
 // byField returns the suggestions by the detail they are for.
@@ -187,4 +188,97 @@ func epubOf(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestSuggestDetailsTurnsToTheWebWhenTheCataloguesHoldNothing(t *testing.T) {
+	var told []restore.DetailProgress
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Metadata: meta.Metadata{Title: "Nothing"},
+		Catalogue: cataloguetest.Catalogue(), Web: webtest.Web{},
+		Progress: func(p restore.DetailProgress) { told = append(told, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	publisher := fields[restore.FieldPublisher]
+	if publisher.Value != webtest.Publisher || publisher.Source != "saltmarshbooks.example" || publisher.URL != webtest.URL {
+		t.Errorf("publisher = %+v, want the one the page of the web names, with the page", publisher)
+	}
+	if fields[restore.FieldAuthors].Value != webtest.Author || fields[restore.FieldPublished].Value != webtest.Published {
+		t.Errorf("got %+v, want the author and the year of the page", got.Suggestions)
+	}
+	if isbn, ok := fields[restore.FieldISBN]; ok {
+		t.Errorf("isbn = %+v was kept though the page does not print it", isbn)
+	}
+	want := []string{
+		"Searched the catalogues for “Nothing”: nothing found",
+		"Searched the web for “Nothing book”: 1 page",
+		"Read saltmarshbooks.example",
+	}
+	if strings.Join(got.Steps, "|") != strings.Join(want, "|") {
+		t.Errorf("steps = %q, want %q", got.Steps, want)
+	}
+	if got.Cost != webtest.Cost {
+		t.Errorf("cost = %v, want that of one search of the web", got.Cost)
+	}
+	var nows []string
+	for _, p := range told {
+		if len(nows) == 0 || nows[len(nows)-1] != p.Now {
+			nows = append(nows, p.Now)
+		}
+	}
+	said := strings.Join(nows, "|")
+	for _, now := range []string{"Starting", "Searching the catalogues", "Searching the web for “Nothing book”", "Reading saltmarshbooks.example"} {
+		if !strings.Contains(said, now) {
+			t.Errorf("the work said it was %q, and never %q", said, now)
+		}
+	}
+}
+
+func TestSuggestDetailsLeavesTheWebAloneWhenTheCataloguesAnswer(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Metadata: meta.Metadata{Title: "Soundings"},
+		Catalogue: cataloguetest.Catalogue(), Web: webtest.Web{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Steps) != 1 || strings.Contains(got.Steps[0], "web") || got.Cost != 0 {
+		t.Errorf("steps = %q at a cost of %v, want the catalogues alone", got.Steps, got.Cost)
+	}
+}
+
+func TestSuggestDetailsSaysWhenTheWebHoldsNothingEither(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Metadata: meta.Metadata{Title: "Nowhere"},
+		Catalogue: cataloguetest.Catalogue(), Web: webtest.Web{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Suggestions) != 0 || len(got.Steps) != 2 || got.Steps[1] != "Searched the web for “Nowhere book”: nothing found" {
+		t.Errorf("got %+v, want nothing after a search of the web", got)
+	}
+}
+
+func TestCheckDetailsNeverReplacesWhatIsWrittenDownFromTheWeb(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Check: true,
+		Metadata:  meta.Metadata{Title: "Nothing", Publisher: "Another House", Published: "1981"},
+		Catalogue: cataloguetest.Catalogue(), Web: webtest.Web{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	if s, ok := fields[restore.FieldPublisher]; ok {
+		t.Errorf("publisher = %+v replaced what is written down, from the web", s)
+	}
+	if fields[restore.FieldAuthors].Value != webtest.Author {
+		t.Errorf("got %+v, want the author the book lacks filled in from the web", got.Suggestions)
+	}
+	if len(got.Matches) != 1 || got.Matches[0] != restore.FieldPublished {
+		t.Errorf("matches = %q, want the year the web agrees with", got.Matches)
+	}
 }
