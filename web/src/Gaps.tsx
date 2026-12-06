@@ -1,9 +1,10 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
   type Book,
   type DetailField,
   type DetailsOutlook,
+  type Job,
   type Metadata,
   type SuggestedDetails,
   type Suggestion,
@@ -17,7 +18,7 @@ import { Button, Field } from "./ui";
 const pollInterval = 800;
 
 /** What each detail is called beside its suggested value. */
-const fieldNames: Record<DetailField, string> = {
+export const fieldNames: Record<DetailField, string> = {
   title: "Title",
   authors: "Author",
   publisher: "Publisher",
@@ -28,7 +29,7 @@ const fieldNames: Record<DetailField, string> = {
 };
 
 /** Writes the value of a detail the way the book page shows it. */
-function shown(field: DetailField, value: string): string {
+export function shownDetail(field: DetailField, value: string): string {
   switch (field) {
     case "published":
       return publishedOn(value) || value;
@@ -66,7 +67,144 @@ function currentDetails(book: Book, suggestions: Suggestion[]): Partial<Metadata
 }
 
 /** Where looking up the details of a book stands. */
-type Phase = "idle" | "key" | "reading" | "found" | "none";
+type Phase = "idle" | "key" | "found" | "none";
+
+/**
+ * Follows the job that looks up or checks the details of a book, and
+ * hands what it found, or why it failed, to onEnd. A job that was
+ * started before the page was opened is picked up where it is.
+ */
+export function useDetailsJob(
+  bookId: number,
+  kind: "details" | "check",
+  onEnd: (details: SuggestedDetails | undefined, problem: string) => void,
+): { running: boolean; follow: (job: Job) => void } {
+  const [jobId, setJobId] = useState<number>();
+  const end = useRef(onEnd);
+  end.current = onEnd;
+
+  useEffect(() => {
+    let current = true;
+    api
+      .jobs()
+      .then((jobs) => {
+        const running = jobs.find((job) => job.kind === kind && job.status === "running" && job.book_id === bookId);
+        if (current && running) {
+          setJobId(running.id);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [bookId, kind]);
+
+  useEffect(() => {
+    if (jobId === undefined) {
+      return;
+    }
+    let current = true;
+    const timer = window.setInterval(async () => {
+      const job = await api.job(jobId).catch(() => undefined);
+      if (!current || !job || job.status === "running") {
+        return;
+      }
+      window.clearInterval(timer);
+      setJobId(undefined);
+      end.current(suggestedDetailsOf(job), sentence(job.error));
+    }, pollInterval);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [jobId]);
+
+  return { running: jobId !== undefined, follow: (job) => setJobId(job.id) };
+}
+
+/** Asks for the key of the language model, which is needed once. */
+export function KeyForm({ onSaved }: { onSaved: () => void }) {
+  const { attempt } = useNotices();
+  const [key, setKey] = useState("");
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () => {
+      await api.saveModelKey(key);
+      setKey("");
+      onSaved();
+    });
+  };
+  return (
+    <form onSubmit={save} className="mt-4 flex max-w-[34rem] flex-wrap items-end gap-3">
+      <Field
+        label="Anthropic API key"
+        hint="Needed once. It is kept encrypted with this library."
+        type="password"
+        autoComplete="off"
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        className="min-w-[16rem] flex-1"
+      />
+      <Button type="submit" disabled={!key.trim()} className="mb-[1.55rem]">
+        Save the key
+      </Button>
+    </form>
+  );
+}
+
+/** Says where what was found is from: the pages that were read and the catalogues that hold the book. */
+export function readFrom(found: SuggestedDetails): string {
+  const where = found.found.length > 0 ? ` and found in ${found.found.join(" and ")}` : "";
+  return found.pages > 0 ? `Read from ${count(found.pages, "page")} of the book${where}.` : `Looked up${where || " in the catalogues"}.`;
+}
+
+/**
+ * The values found for the details of a book, one to a row with where
+ * each is from and what it would take the place of. A row is ticked
+ * unless its detail is among skipped.
+ */
+export function SuggestionList({
+  suggestions,
+  skipped,
+  onSkipped,
+}: {
+  suggestions: Suggestion[];
+  skipped: DetailField[];
+  onSkipped: (skipped: DetailField[]) => void;
+}) {
+  return (
+    <ul className="mt-3 divide-y divide-rule border-y border-rule">
+      {suggestions.map((suggestion) => (
+        <li key={suggestion.field}>
+          <label className="grid cursor-pointer grid-cols-[1.25rem_6.5rem_minmax(0,1fr)] items-baseline gap-x-3 py-3">
+            <input
+              type="checkbox"
+              className="translate-y-0.5 accent-ink"
+              checked={!skipped.includes(suggestion.field)}
+              onChange={(event) =>
+                onSkipped(
+                  event.target.checked
+                    ? skipped.filter((field) => field !== suggestion.field)
+                    : [...skipped, suggestion.field],
+                )
+              }
+            />
+            <span className="text-soft">{fieldNames[suggestion.field]}</span>
+            <span className="min-w-0">
+              <span className={suggestion.field === "description" ? "line-clamp-4 whitespace-pre-line" : ""}>
+                {shownDetail(suggestion.field, suggestion.value)}
+              </span>
+              <span className="mt-0.5 block text-[0.87rem] text-soft">
+                {suggestion.source}
+                {suggestion.replaces && ` · Instead of “${shownDetail(suggestion.field, suggestion.replaces)}”`}
+              </span>
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * The offer to look up the details of a book that has few, and what
@@ -93,76 +231,27 @@ export function SuggestDetails({
 }) {
   const { notify, attempt } = useNotices();
   const [phase, setPhase] = useState<Phase>("idle");
-  const [jobId, setJobId] = useState<number>();
   const [found, setFound] = useState<SuggestedDetails>();
   const [skipped, setSkipped] = useState<DetailField[]>([]);
-  const [key, setKey] = useState("");
 
-  // A search that was started before the page was opened is picked up where it is.
-  useEffect(() => {
-    let current = true;
-    api
-      .jobs()
-      .then((jobs) => {
-        const running = jobs.find((job) => job.kind === "details" && job.status === "running" && job.book_id === book.id);
-        if (current && running) {
-          setJobId(running.id);
-          setPhase("reading");
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [book.id]);
-
-  useEffect(() => {
-    if (jobId === undefined) {
+  const search = useDetailsJob(book.id, "details", (details, problem) => {
+    if (!details) {
+      notify(problem || "The details could not be looked up.", "error");
+      setPhase("idle");
       return;
     }
-    let current = true;
-    const timer = window.setInterval(async () => {
-      const job = await api.job(jobId).catch(() => undefined);
-      if (!current || !job || job.status === "running") {
-        return;
-      }
-      window.clearInterval(timer);
-      setJobId(undefined);
-      const details = suggestedDetailsOf(job);
-      if (!details) {
-        notify(sentence(job.error) || "The details could not be looked up.", "error");
-        setPhase("idle");
-        return;
-      }
-      setFound(details);
-      setSkipped([]);
-      setPhase(details.suggestions.length > 0 ? "found" : "none");
-    }, pollInterval);
-    return () => {
-      current = false;
-      window.clearInterval(timer);
-    };
-  }, [jobId]);
+    setFound(details);
+    setSkipped([]);
+    setPhase(details.suggestions.length > 0 ? "found" : "none");
+  });
+  const reading = search.running;
 
   const start = () => {
     if (!outlook.configured) {
       setPhase("key");
       return;
     }
-    attempt(async () => {
-      const job = await api.suggestDetails(book.id);
-      setJobId(job.id);
-      setPhase("reading");
-    });
-  };
-  const saveKey = (event: FormEvent) => {
-    event.preventDefault();
-    attempt(async () => {
-      await api.saveModelKey(key);
-      setKey("");
-      setPhase("idle");
-      onKeySaved();
-    });
+    attempt(async () => search.follow(await api.suggestDetails(book.id)));
   };
   const chosen = found?.suggestions.filter((suggestion) => !skipped.includes(suggestion.field)) ?? [];
   const save = () =>
@@ -179,43 +268,10 @@ export function SuggestDetails({
     });
 
   if (phase === "found" && found) {
-    const where = found.found.length > 0 ? ` and found in ${found.found.join(" and ")}` : "";
     return (
       <section aria-label="Suggested details" className="mb-10 max-w-[62ch]">
-        <p className="text-soft">
-          {found.pages > 0 ? `Read from ${count(found.pages, "page")} of the book${where}.` : `Looked up${where || " in the catalogues"}.`}{" "}
-          Nothing is saved yet.
-        </p>
-        <ul className="mt-3 divide-y divide-rule border-y border-rule">
-          {found.suggestions.map((suggestion) => (
-            <li key={suggestion.field}>
-              <label className="grid cursor-pointer grid-cols-[1.25rem_6.5rem_minmax(0,1fr)] items-baseline gap-x-3 py-3">
-                <input
-                  type="checkbox"
-                  className="translate-y-0.5 accent-ink"
-                  checked={!skipped.includes(suggestion.field)}
-                  onChange={(event) =>
-                    setSkipped(
-                      event.target.checked
-                        ? skipped.filter((field) => field !== suggestion.field)
-                        : [...skipped, suggestion.field],
-                    )
-                  }
-                />
-                <span className="text-soft">{fieldNames[suggestion.field]}</span>
-                <span className="min-w-0">
-                  <span className={suggestion.field === "description" ? "line-clamp-4 whitespace-pre-line" : ""}>
-                    {shown(suggestion.field, suggestion.value)}
-                  </span>
-                  <span className="mt-0.5 block text-[0.87rem] text-soft">
-                    {suggestion.source}
-                    {suggestion.replaces && ` · Instead of “${suggestion.replaces}”`}
-                  </span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <p className="text-soft">{readFrom(found)} Nothing is saved yet.</p>
+        <SuggestionList suggestions={found.suggestions} skipped={skipped} onSkipped={setSkipped} />
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <Button variant="primary" onClick={save} disabled={chosen.length === 0}>
             Save {count(chosen.length, "detail")}
@@ -232,9 +288,9 @@ export function SuggestDetails({
     <div className="mb-10 max-w-[62ch]">
       <p className="text-soft">
         {lead && `${lead} `}
-        {phase === "reading" && <span role="status">Reading the book…</span>}
+        {reading && <span role="status">Reading the book…</span>}
         {phase === "none" && <span role="status">Nothing was found in the book or the catalogues.</span>}
-        {(phase === "idle" || phase === "key") && (
+        {!reading && (phase === "idle" || phase === "key") && (
           <button
             type="button"
             onClick={start}
@@ -243,23 +299,15 @@ export function SuggestDetails({
             Suggest details with Claude
           </button>
         )}
-        {phase === "idle" && outlook.configured && ` · about ${dollars((outlook.cost_low + outlook.cost_high) / 2)}`}
+        {!reading && phase === "idle" && outlook.configured && ` · about ${dollars((outlook.cost_low + outlook.cost_high) / 2)}`}
       </p>
       {phase === "key" && (
-        <form onSubmit={saveKey} className="mt-4 flex max-w-[34rem] flex-wrap items-end gap-3">
-          <Field
-            label="Anthropic API key"
-            hint="Needed once. It is kept encrypted with this library."
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            className="min-w-[16rem] flex-1"
-          />
-          <Button type="submit" disabled={!key.trim()} className="mb-[1.55rem]">
-            Save the key
-          </Button>
-        </form>
+        <KeyForm
+          onSaved={() => {
+            setPhase("idle");
+            onKeySaved();
+          }}
+        />
       )}
     </div>
   );

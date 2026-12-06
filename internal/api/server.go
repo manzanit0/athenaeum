@@ -131,6 +131,7 @@ func (s *Server) table() []route {
 		{forAdmins, "GET /api/covers/{cid}", s.getFoundCover},
 		{forAdmins, "GET /api/books/{id}/gaps", s.getGaps},
 		{forAdmins, "POST /api/books/{id}/details/suggest", s.suggestDetails},
+		{forAdmins, "POST /api/books/{id}/details/check", s.suggestDetails},
 		{forAdmins, "POST /api/books/{id}/formats", s.addFormat},
 		{forReaders, "GET /api/books/{id}/formats/{format}", s.downloadFormat},
 		{forAdmins, "DELETE /api/books/{id}/formats/{format}", s.deleteFormat},

@@ -1,17 +1,30 @@
 import { type FormEvent, Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { api, type Book, coverUrl, type DeviceStatus, downloadUrl, type Gaps, type Metadata, warningsOf } from "../api";
+import {
+  api,
+  type Book,
+  coverUrl,
+  type DetailField,
+  type DetailsOutlook,
+  type DeviceStatus,
+  downloadUrl,
+  type Gaps,
+  type Metadata,
+  type SuggestedDetails,
+  type Suggestion,
+  warningsOf,
+} from "../api";
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
-import { SuggestDetails } from "../Gaps";
-import { byline, bytes, count, languageName, monthNames, publishedOn, splitList } from "../format";
+import { fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, useDetailsJob } from "../Gaps";
+import { byline, bytes, count, dollars, languageName, monthNames, publishedOn, splitList } from "../format";
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
 import { Link, navigate } from "../router";
 import { useAdmin } from "../session";
 import { blank, shelfHref, viewHref } from "../shelf";
 import { usable, useSystem } from "../system";
-import { Button, buttonClass, Confirm, Field, Problem, Section, TextArea } from "../ui";
+import { Button, buttonClass, Confirm, Field, markedClass, Problem, Section, TextArea } from "../ui";
 
 /** Stands in for asking what a book is missing when nothing is offered for it. */
 const noGaps = async (): Promise<Gaps | undefined> => undefined;
@@ -49,6 +62,31 @@ function draftOf(book: Book): Draft {
     day: String(Number(book.published.split("-")[2] ?? "") || ""),
     description: book.description,
   };
+}
+
+/** Returns the form values that hold the given detail with the given value. */
+function draftPart(field: DetailField, value: string): Partial<Draft> {
+  if (field !== "published") {
+    return { [field]: value };
+  }
+  const [year = "", month = "", day = ""] = value.split("-");
+  return { year, month: String(Number(month) || ""), day: String(Number(day) || "") };
+}
+
+/** A value the check of the details put into the form: what the field held before, and where the value is from. */
+interface Applied {
+  before: Partial<Draft>;
+  note: string;
+}
+
+/** Says which details the check found to be right, as a sentence, or nothing when there are none. */
+function matchSentence(matches: DetailField[]): string {
+  const names = matches.map((field) => fieldNames[field].toLowerCase());
+  if (names.length === 0) {
+    return "";
+  }
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `The ${list} ${names.length === 1 ? "matches" : "match"} the book.`;
 }
 
 /**
@@ -99,10 +137,12 @@ function metadataOf(draft: Draft, tags: string[]): Metadata {
 function PublishedField({
   draft,
   problem,
+  note = "",
   onChange,
 }: {
   draft: Draft;
   problem: string;
+  note?: string;
   onChange: (part: Partial<Draft>) => void;
 }) {
   const id = useId();
@@ -125,7 +165,7 @@ function PublishedField({
             placeholder="2019"
             value={draft.year}
             onChange={(event) => onChange({ year: digits(event.target.value, 4) })}
-            className={`${part} ${edge} w-[5.25rem]`}
+            className={`${part} ${note && !problem ? markedClass : edge} w-[5.25rem]`}
           />
         </div>
         <div className="min-w-0 w-[11rem]">
@@ -167,7 +207,7 @@ function PublishedField({
         </p>
       ) : (
         <p id={`${id}-hint`} className="mt-1 text-[0.87rem] text-soft">
-          The year alone is enough.
+          {note || "The year alone is enough."}
         </p>
       )}
     </fieldset>
@@ -177,15 +217,28 @@ function PublishedField({
 /**
  * The form that edits a book's metadata. It tells its page whether it
  * holds changes that have not been saved.
+ *
+ * Beside its heading it offers to check the details against the book:
+ * the first and last pages are read and the book is looked up, and
+ * what differs is listed above the form, each value with where it is
+ * from. The ones that are ticked go into the form, marked and with
+ * what they took the place of, and are saved or dropped with the rest
+ * of the form. Values for empty fields start ticked; values that would
+ * replace what is written down do not. outlook says what the check
+ * would cost, and is missing while that is not known.
  */
 function DetailsForm({
   book,
+  outlook,
   onSaved,
   onDirty,
+  onKeySaved,
 }: {
   book: Book;
+  outlook?: DetailsOutlook;
   onSaved: (book: Book) => void;
   onDirty: (dirty: boolean) => void;
+  onKeySaved: () => void;
 }) {
   const { notify, attempt } = useNotices();
   const [draft, setDraft] = useState(() => draftOf(book));
@@ -195,10 +248,82 @@ function DetailsForm({
   const problem = dateProblem(draft);
   const library = useLoad(() => api.facets(blank), [book]);
   const dirty = JSON.stringify([draft, tags]) !== JSON.stringify([draftOf(book), book.tags]);
+  // What the check found, until it is put into the form or discarded.
+  const [found, setFound] = useState<SuggestedDetails>();
+  const [skipped, setSkipped] = useState<DetailField[]>([]);
+  // What the check said when it found nothing to change.
+  const [verdict, setVerdict] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [applied, setApplied] = useState<Partial<Record<DetailField, Applied>>>({});
+  const check = useDetailsJob(book.id, "check", (details, trouble) => {
+    if (!details) {
+      notify(trouble || "The details could not be checked.", "error");
+      return;
+    }
+    if (details.suggestions.length === 0) {
+      setVerdict(matchSentence(details.matches) || "Nothing in the book or the catalogues could be checked against.");
+      return;
+    }
+    setFound(details);
+    setSkipped(details.suggestions.filter((suggestion) => suggestion.replaces).map((suggestion) => suggestion.field));
+  });
   useEffect(() => {
     setDraft(draftOf(book));
     setTags(book.tags);
+    setApplied({});
   }, [book]);
+  const startCheck = () => {
+    if (!outlook?.configured) {
+      setAsking(true);
+      return;
+    }
+    setVerdict("");
+    setFound(undefined);
+    attempt(async () => check.follow(await api.checkDetails(book.id)));
+  };
+  const chosen = found?.suggestions.filter((suggestion) => !skipped.includes(suggestion.field)) ?? [];
+  const use = (suggestions: Suggestion[]) => {
+    let next = draft;
+    const marks = { ...applied };
+    for (const { field, value, source, replaces } of suggestions) {
+      const part = draftPart(field, value);
+      const before = Object.fromEntries(Object.keys(part).map((key) => [key, next[key as keyof Draft]])) as Partial<Draft>;
+      const was = replaces ? `Was “${shownDetail(field, replaces)}”` : "Was empty";
+      marks[field] = { before: marks[field]?.before ?? before, note: `${was} · ${source}` };
+      next = { ...next, ...part };
+    }
+    setDraft(next);
+    setApplied(marks);
+    setFound(undefined);
+  };
+  const takeOut = () => {
+    setDraft(Object.values(applied).reduce((next, mark) => ({ ...next, ...mark.before }), draft));
+    setApplied({});
+  };
+  const marks = Object.keys(applied).length;
+  const mark = (field: DetailField, hint?: string) => ({ marked: Boolean(applied[field]), hint: applied[field]?.note ?? hint });
+  const aside = check.running ? (
+    <span role="status">Reading the book…</span>
+  ) : marks > 0 ? (
+    <>
+      {count(marks, "detail")} from the check, not saved yet ·{" "}
+      <button type="button" onClick={takeOut} className="rounded-sm text-ink underline underline-offset-4 hover:text-ribbon-deep">
+        Take them out
+      </button>
+    </>
+  ) : found ? null : (
+    <>
+      {verdict && <span role="status">{verdict} </span>}
+      {outlook && (
+        <>
+          <button type="button" onClick={startCheck} className="rounded-sm text-ink underline underline-offset-4 hover:text-ribbon-deep">
+            {verdict ? "Check again" : "Check details with Claude"}
+          </button>
+          {outlook.configured && !verdict && ` · about ${dollars((outlook.cost_low + outlook.cost_high) / 2)}`}
+        </>
+      )}
+    </>
+  );
   useEffect(() => onDirty(dirty), [dirty]);
   const bind = (key: keyof Draft) => ({
     value: draft[key],
@@ -218,23 +343,61 @@ function DetailsForm({
     setSaving(false);
   };
   return (
+    <Section title="Details" aside={aside && <p className="text-[0.93rem] text-soft">{aside}</p>}>
+      {asking && !outlook?.configured && (
+        <div className="mb-8">
+          <KeyForm
+            onSaved={() => {
+              setAsking(false);
+              onKeySaved();
+            }}
+          />
+        </div>
+      )}
+      {found && (
+        <section aria-label="What the check found" className="mb-9 max-w-[62ch]">
+          <p className="text-soft">
+            {readFrom(found)} {matchSentence(found.matches)} Nothing is changed yet.
+          </p>
+          <SuggestionList suggestions={found.suggestions} skipped={skipped} onSkipped={setSkipped} />
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            <Button variant="primary" onClick={() => use(chosen)} disabled={chosen.length === 0}>
+              Use {count(chosen.length, "detail")} in the form
+            </Button>
+            {skipped.length > 0 && (
+              <Button variant="quiet" onClick={() => setSkipped([])}>
+                Tick all
+              </Button>
+            )}
+            <Button variant="quiet" onClick={() => setFound(undefined)}>
+              Discard
+            </Button>
+          </div>
+        </section>
+      )}
     <form onSubmit={save} className="grid gap-x-5 gap-y-4 sm:grid-cols-6">
-      <Field label="Title" required className="sm:col-span-6" {...bind("title")} />
-      <Field label="Authors" hint="Separate several authors with commas." className="sm:col-span-6" {...bind("authors")} />
+      <Field label="Title" required className="sm:col-span-6" {...bind("title")} {...mark("title")} />
+      <Field label="Authors" className="sm:col-span-6" {...bind("authors")} {...mark("authors", "Separate several authors with commas.")} />
       <Field label="Series" className="sm:col-span-4" {...bind("series")} />
       <Field label="Number in series" inputMode="decimal" className="sm:col-span-2" {...bind("seriesIndex")} />
-      <Field label="Publisher" className="sm:col-span-6" {...bind("publisher")} />
-      <PublishedField draft={draft} problem={checked ? problem : ""} onChange={(part) => setDraft({ ...draft, ...part })} />
-      <Field label="Language" placeholder="en" className="sm:col-span-2" {...bind("language")} />
-      <Field label="ISBN" className="sm:col-span-4" {...bind("isbn")} />
+      <Field label="Publisher" className="sm:col-span-6" {...bind("publisher")} {...mark("publisher")} />
+      <PublishedField
+        draft={draft}
+        problem={checked ? problem : ""}
+        note={applied.published?.note}
+        onChange={(part) => setDraft({ ...draft, ...part })}
+      />
+      <Field label="Language" placeholder="en" className="sm:col-span-2" {...bind("language")} {...mark("language")} />
+      <Field label="ISBN" className="sm:col-span-4" {...bind("isbn")} {...mark("isbn")} />
       <CategoryPicker value={tags} known={library.data?.tags ?? []} onChange={setTags} />
-      <TextArea label="Description" className="sm:col-span-6" {...bind("description")} />
+      <TextArea label="Description" className="sm:col-span-6" {...bind("description")} {...mark("description")} />
       <div className="sm:col-span-6">
         <Button type="submit" variant="primary" disabled={saving}>
           {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </form>
+    </Section>
   );
 }
 
@@ -725,10 +888,11 @@ function FiledUnder({ tags }: { tags: string[] }) {
 export function BookPage({ id, editing }: { id: number; editing: boolean }) {
   const admin = useAdmin();
   const book = useLoad(() => api.book(id), [id]);
-  // What the book is missing is offered to whoever can fill it, and only while the book is being looked at.
-  const offered = admin && !editing && Boolean(book.data);
-  const gaps = useLoad(offered ? () => api.gaps(id) : noGaps, [id, offered, book.data?.updated_at, book.data?.formats.length]);
-  const missing = offered ? gaps.data : undefined;
+  // What the book is missing, and what looking its details up would cost, is asked for whoever can change it.
+  const asked = admin && Boolean(book.data);
+  const gaps = useLoad(asked ? () => api.gaps(id) : noGaps, [id, asked, book.data?.updated_at, book.data?.formats.length]);
+  // What is missing is offered only while the book is being looked at.
+  const missing = asked && !editing ? gaps.data : undefined;
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const changed = (next?: Book) => (next ? book.set(next) : book.reload());
@@ -800,9 +964,13 @@ export function BookPage({ id, editing }: { id: number; editing: boolean }) {
         <Sidebar book={book.data} editing={editing} gap={missing?.cover} onChanged={changed} />
         <div className="min-w-0">
           {editing ? (
-            <Section title="Details">
-              <DetailsForm book={book.data} onSaved={saved} onDirty={setDirty} />
-            </Section>
+            <DetailsForm
+              book={book.data}
+              outlook={gaps.data?.suggest}
+              onSaved={saved}
+              onDirty={setDirty}
+              onKeySaved={gaps.reload}
+            />
           ) : (
             <About
               book={book.data}

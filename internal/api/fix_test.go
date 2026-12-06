@@ -50,8 +50,8 @@ func TestGapsSayWhatABookIsMissing(t *testing.T) {
 
 	sample := e.importSample()
 	e.do("GET", "/api/books/"+itoa(sample.ID)+"/gaps", nil, http.StatusOK, &got)
-	if got.Cover != "small" || got.EPUB != "" || got.Suggest.Pages != 0 {
-		t.Errorf("an EPUB with a tiny cover has gaps %+v, want only a small cover and no pages to send", got)
+	if got.Cover != "small" || got.EPUB != "" || got.Suggest.Pages == 0 {
+		t.Errorf("an EPUB with a tiny cover has gaps %+v, want only a small cover, and pages of the EPUB to send", got)
 	}
 	e.do("GET", "/api/books/999/gaps", nil, http.StatusNotFound, nil)
 }
@@ -102,5 +102,48 @@ func TestSuggestDetailsNeedsAKeyAndLeavesTheBookAsItIs(t *testing.T) {
 	e.do("GET", "/api/books/"+itoa(book.ID), nil, http.StatusOK, &kept)
 	if kept.Publisher != "" || kept.ISBN != "" {
 		t.Errorf("the book was changed by the search: %+v", kept.Metadata)
+	}
+}
+
+func TestCheckDetailsSaysWhatMatchesAndWhatDiffers(t *testing.T) {
+	e := newEnv(t)
+	book := e.scannedBook()
+	e.do("PUT", "/api/restore/key", map[string]string{"key": "sk-ant-test"}, http.StatusOK, nil)
+	e.do("PATCH", "/api/books/"+itoa(book.ID), map[string]any{"title": "The Lead Line", "publisher": "Pendeen"}, http.StatusOK, nil)
+
+	var job store.Job
+	e.do("POST", "/api/books/"+itoa(book.ID)+"/details/check", nil, http.StatusAccepted, &job)
+	job = e.wait(job)
+	if job.Kind != "check" || job.Status != store.JobDone {
+		t.Fatalf("job = %+v", job)
+	}
+	var result struct {
+		// Suggestions lists the values suggested.
+		Suggestions []struct {
+			// Field is the detail.
+			Field string `json:"field"`
+			// Value is the suggested value.
+			Value string `json:"value"`
+			// Replaces is the value the book has.
+			Replaces string `json:"replaces"`
+		} `json:"suggestions"`
+		// Matches lists the details found to be right.
+		Matches []string `json:"matches"`
+	}
+	e.do("GET", "/api/jobs/"+itoa(job.ID), nil, http.StatusOK, &struct {
+		// Result is the outcome of the job.
+		Result any `json:"result"`
+	}{Result: &result})
+	replaced := false
+	for _, s := range result.Suggestions {
+		replaced = replaced || (s.Field == "publisher" && s.Value == "Pendeen Press" && s.Replaces == "Pendeen")
+	}
+	if !replaced || len(result.Matches) == 0 || result.Matches[0] != "title" {
+		t.Errorf("result = %+v, want the publisher replaced and the title matched", result)
+	}
+	var after store.Book
+	e.do("GET", "/api/books/"+itoa(book.ID), nil, http.StatusOK, &after)
+	if after.Publisher != "Pendeen" {
+		t.Errorf("the check changed the publisher to %q", after.Publisher)
 	}
 }

@@ -188,6 +188,8 @@ export interface Suggestion {
 /** What looking up the details of a book found. */
 export interface SuggestedDetails {
   suggestions: Suggestion[];
+  /** The details the book has that were found to be right, when they were checked. */
+  matches: DetailField[];
   /** How many pages of the book were read. */
   pages: number;
   /** The catalogues the book was found in. */
@@ -198,8 +200,8 @@ export interface SuggestedDetails {
 /** Returns what a finished search for the details of a book found. */
 export function suggestedDetailsOf(job: Job): SuggestedDetails | undefined {
   const found = job.result as Partial<SuggestedDetails> | undefined;
-  return job.kind === "details" && job.status === "done" && Array.isArray(found?.suggestions)
-    ? (found as SuggestedDetails)
+  return (job.kind === "details" || job.kind === "check") && job.status === "done" && Array.isArray(found?.suggestions)
+    ? { ...(found as SuggestedDetails), matches: found.matches ?? [] }
     : undefined;
 }
 
@@ -521,6 +523,7 @@ export const api = {
   updateBook: (id: number, metadata: Partial<Metadata>) => request<Book>("PATCH", `/api/books/${id}`, metadata),
   gaps: (id: number) => request<Gaps>("GET", `/api/books/${id}/gaps`),
   suggestDetails: (id: number) => request<Job>("POST", `/api/books/${id}/details/suggest`),
+  checkDetails: (id: number) => request<Job>("POST", `/api/books/${id}/details/check`),
   deleteBook: (id: number) => request<void>("DELETE", `/api/books/${id}`),
   setCover: (id: number, image: Blob) => request<Book>("PUT", `/api/books/${id}/cover`, image),
   removeCover: (id: number) => request<Book>("DELETE", `/api/books/${id}/cover`),

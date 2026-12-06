@@ -2,9 +2,12 @@ package restore_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/manzanit0/athenaeum/internal/booktest"
 	"github.com/manzanit0/athenaeum/internal/catalogue/cataloguetest"
 	"github.com/manzanit0/athenaeum/internal/meta"
 	"github.com/manzanit0/athenaeum/internal/restore"
@@ -106,4 +109,82 @@ func TestSuggestDetailsStopsAtItsLimit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "more than the $0.50") {
 		t.Fatalf("err = %v, want the search stopped for its cost", err)
 	}
+}
+
+func TestCheckDetailsReplacesWhatTheBookShowsToBeWrong(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Source: scanned(t, 12), Model: &restoretest.Model{Name: restore.DefaultModel, Tokens: 1000},
+		Metadata: meta.Metadata{
+			Title: "The Lead Line", Authors: []string{"Carrow, Hugh"}, Publisher: "Pendeen",
+			Published: "1979", Language: "en-GB", Description: "Mine.",
+		},
+		Check: true, Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	if publisher := fields[restore.FieldPublisher]; publisher.Value != "Pendeen Press" || publisher.Replaces != "Pendeen" {
+		t.Errorf("publisher = %+v, want the one of the record found by the ISBN the book prints", publisher)
+	}
+	if authors := fields[restore.FieldAuthors]; authors.Value != "Hugh Carrow" || authors.Replaces != "Carrow, Hugh" {
+		t.Errorf("authors = %+v", authors)
+	}
+	if published := fields[restore.FieldPublished]; published.Replaces != "1979" {
+		t.Errorf("published = %+v, want the year written down replaced", published)
+	}
+	if isbn := fields[restore.FieldISBN]; isbn.Value != restoretest.ISBN || isbn.Replaces != "" {
+		t.Errorf("isbn = %+v, want the empty field filled", isbn)
+	}
+	if _, ok := fields[restore.FieldDescription]; ok {
+		t.Error("the description the book has was questioned")
+	}
+	if len(got.Matches) != 2 || got.Matches[0] != restore.FieldTitle || got.Matches[1] != restore.FieldLanguage {
+		t.Errorf("matches = %v, want the title and the language", got.Matches)
+	}
+}
+
+func TestCheckDetailsLeavesWhatOnlyATitleMatchDisputes(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model:    &restoretest.Model{Tokens: 1000},
+		Metadata: meta.Metadata{Title: "The Lead Line", Authors: []string{"H. Carrow"}},
+		Check:    true, Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	if authors, ok := fields[restore.FieldAuthors]; ok {
+		t.Errorf("authors = %+v were replaced on the word of a record that may be another edition", authors)
+	}
+	if len(got.Matches) != 1 || got.Matches[0] != restore.FieldTitle {
+		t.Errorf("matches = %v, want the title", got.Matches)
+	}
+}
+
+func TestSuggestDetailsReadsTheFirstDocumentsOfAnEPUB(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Source: epubOf(t), Model: &restoretest.Model{Tokens: 1000},
+		Metadata: meta.Metadata{Title: "The Lead Line"}, Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pages != 1 {
+		t.Errorf("read %d pages of the EPUB, want one", got.Pages)
+	}
+	if isbn := byField(got)[restore.FieldISBN]; isbn.Source != "Copyright page, page 1" {
+		t.Errorf("isbn = %+v, want it read from the first document", isbn)
+	}
+}
+
+// epubOf writes an EPUB of two chapters and returns its path.
+func epubOf(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "book.epub")
+	data := booktest.EPUB(booktest.Book{Title: "The Lead Line", Author: "Hugh Carrow", Chapters: []string{"Soundings", "Homeward"}})
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

@@ -10,6 +10,7 @@ A book that is missing its cover, its details or an EPUB says so on its own page
 - **Nothing anywhere else.** No list of books to fix, no mark on the shelves, no new section, no new page, no button on books that are complete. A book with nothing missing looks as it does today.
 - **One action per gap.** Each link opens one small step with one main button. Everything rarer is one level down, or in "Edit book" where it already is.
 - **Empty is filled, replacements are shown.** Suggested details fill what is empty; the one case that replaces something, a title that is a file name, shows what it replaces.
+- **Checking is asked for, not offered.** A book whose details are filled in but may be wrong is checked from "Edit book": "Check details with Claude" compares them with what the book prints. It is the one link that is always there, and it is where details are changed anyway.
 - **Easy to ignore, easy to take back.** A link costs nothing to leave alone. Every change says "Undo".
 - **Four journeys**: the book page, the cover, the details, the EPUB. Fixing several books, and a list of them, are left for later.
 
@@ -216,11 +217,34 @@ What can go wrong:
 - **Claude ends after the sample**: only those pages are paid for, and nothing is added.
 - **A format nothing here reads**, such as MOBI without calibre: the row says so and offers nothing.
 
+## Journey 5: checking the details
+
+The gaps above are things a book lacks. A book can also have details that are wrong: a title that came from a file name, an author written surname first, the year of another edition. Nothing on the page can tell, so this one is asked for. It lives beside the Details heading of "Edit book".
+
+![The edit page with "Check details with Claude · about $0.12" beside the Details heading](fix-a-book/check.png)
+
+The first and last pages are read, as for suggested details, and the book is looked up by the ISBN it prints. What agrees is one sentence. What differs is a row each, with where the value is from and what it would replace.
+
+![What the check found, above the form: four values that differ, unticked, and an ISBN for the empty field, ticked](fix-a-book/check-found.png)
+
+- **A value for an empty field is ticked. One that replaces what is written down is not.** Overruling what the owner typed is a choice; "Tick all" makes it in one press.
+- **What is written down is replaced only on the word of the book**: a page that prints the value, or a catalogue record found by an ISBN that a page prints. A record found by title and author may be another edition, and is not enough.
+- **The description is never questioned.** It is filled in when empty and otherwise left alone.
+
+"Use N details in the form" puts the ticked values into the form and saves nothing. Each changed field is marked and says what it held and where the new value is from. "Take them out" undoes all of them; "Save changes" is the form's own button.
+
+![The form with five values from the check, each marked and with what it was](fix-a-book/check-applied.png)
+
+When nothing differs the heading says so ("The title, author and language match the book.") and offers "Check again".
+
+The screenshots are of the application running against its stand-in for the model, which reads one page.
+
 ## How it is built
 
 - **Checks** are functions from a book and its files to its gaps, in `internal/fix`. `GET /api/books/{id}/gaps` gives the result to admins, with what suggesting details would cost. Nothing is stored and no list is kept.
 - **Cover** reuses `internal/covers` and the `CoverFinder` dialog, with the fields folded and the first result chosen.
-- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_details`. Every suggestion names its source, a page that was shown or a catalogue record, and code checks it against that source. `POST /api/books/{id}/details/suggest` starts the job, which ends with the suggestions; saving them is an ordinary `PATCH /api/books/{id}`. Catalogues (Open Library, Google Books) are in `internal/catalogue`. Pages are read from a PDF only; other formats go by the catalogues.
+- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_details`. Every suggestion names its source, a page that was shown or a catalogue record, and code checks it against that source. `POST /api/books/{id}/details/suggest` starts the job, which ends with the suggestions; saving them is an ordinary `PATCH /api/books/{id}`. Catalogues (Open Library, Google Books) are in `internal/catalogue`. Pages are read from a PDF, or failing that from the first and last documents of an EPUB; other formats go by the catalogues.
+- **The check** is the same session with a second set of rules: `POST /api/books/{id}/details/check`. It may suggest a value for a detail the book has, under the evidence rule above, and reports the details it found to be right. The form holds what is chosen until it is saved.
 - **EPUB** is today's convert and restore. "Make one" converts to EPUB and then to AZW3; restore adds an AZW3 too.
 - **Undo** is the "Undo" in the notice after a cover or details change. It puts back what the page had before the change.
 

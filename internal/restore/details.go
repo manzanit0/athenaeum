@@ -68,9 +68,29 @@ var fields = []string{FieldTitle, FieldAuthors, FieldPublisher, FieldPublished, 
 // the next, and so are only taken from a record found by the ISBN.
 var edition = []string{FieldPublisher, FieldPublished, FieldISBN}
 
-// detailInstruction is what the model is told about looking up the
-// details of a book.
-const detailInstruction = `You find out what a book is, for the owner of a library whose copy arrived without its details: a file with a poor title, no author, or nothing else written down. Nobody reads what you write in reply, and nobody can answer a question: everything you do, you do by calling tools.
+// What the model is told about the work, in the parts that differ with
+// whether it fills in the details a book lacks or checks the ones it
+// has.
+const (
+	// suggestRole opens the instruction for filling in details.
+	suggestRole = `You find out what a book is, for the owner of a library whose copy arrived without its details: a file with a poor title, no author, or nothing else written down.`
+	// checkRole opens the instruction for checking details.
+	checkRole = `You check what is written down about a book against the book itself, for the owner of a library who wants to know that the details of their copy are right: its title, its authors and what its copyright page says of the edition.`
+	// suggestScope says which details may be handed in when filling in.
+	suggestScope = `- Only the details asked for in the request. Leave the others alone: the owner filled them in.`
+	// checkScope says which details may be handed in when checking.
+	checkScope = `- Every detail asked for in the request that the book or a record lets you verify, whether it agrees with what is written down or not. Hand it in as the book has it: the program tells the owner which details agree and which differ. A difference in capitals, in a subtitle, in the order of a name or in the year counts.
+- What is written down is replaced only by what a page of the book prints, or by a record found by an ISBN that a page of the book prints. So hand in the ISBN from the page it is printed on whenever there is one.`
+)
+
+// detailInstruction returns what the model is told about looking up
+// the details of a book, or about checking them.
+func detailInstruction(check bool) string {
+	role, scope := suggestRole, suggestScope
+	if check {
+		role, scope = checkRole, checkScope
+	}
+	return role + ` Nobody reads what you write in reply, and nobody can answer a question: everything you do, you do by calling tools.
 
 You have three tools.
 
@@ -89,7 +109,7 @@ How to work:
 
 What to suggest:
 
-- Only the details asked for in the request. Leave the others alone: the owner filled them in.
+` + scope + `
 - Every detail names where it is from: the page it is printed on, with a word for what kind of page that is ("title page", "copyright page", "back cover"), or the record that holds it. For a detail taken from a record the program uses the words of the record, not yours.
 - The pages of the book win over a catalogue. Take the title, the authors and the year from the pages when they print them.
 - Publisher, publication date and ISBN are taken from a record only when it was found by the ISBN. From a record found by title and author, take the description at most.
@@ -99,12 +119,16 @@ What to suggest:
 - Leave out whatever you are not sure of. A detail left out costs the owner nothing; a wrong one has to be found and undone. Never guess.
 
 When you have called ` + ToolSuggestDetails + `, reply with the one word "Done".`
+}
 
 // DetailOptions says which book to look up and how.
 type DetailOptions struct {
-	// Source is the PDF of the book; empty means the book has no pages
-	// that can be shown.
+	// Source is the PDF or the EPUB of the book; empty means the book
+	// has no pages that can be shown.
 	Source string
+	// Check reports whether the details the book has are checked too,
+	// and not only the ones it lacks filled in.
+	Check bool
 	// Model is the language model to work with.
 	Model Model
 	// Metadata is what is written down about the book now.
@@ -137,6 +161,9 @@ type Suggestions struct {
 	// Suggestions lists the values suggested, in the order the details
 	// are shown.
 	Suggestions []Suggestion `json:"suggestions"`
+	// Matches lists the details the book has that were found to be
+	// right, in the order the details are shown.
+	Matches []string `json:"matches"`
 	// Pages is how many pages of the book were read.
 	Pages int `json:"pages"`
 	// Found names the catalogues the book was found in.
@@ -194,8 +221,8 @@ func DetailPages(pages int) []int {
 type lookup struct {
 	// opts says which book to look up and how.
 	opts DetailOptions
-	// source is the PDF of the book, or nil.
-	source *source
+	// source is the book whose pages are shown, or nil.
+	source pages
 	// pages lists the pages that may be shown.
 	pages []int
 	// stop ends the work with a cause.
@@ -208,24 +235,31 @@ type lookup struct {
 	records map[string]catalogue.Record
 	// suggested holds the suggestions handed in, by field.
 	suggested map[string]Suggestion
+	// matched holds the details that were found to be right.
+	matched map[string]bool
+	// printed holds the ISBNs that were read from a page of the book.
+	printed map[string]bool
 	// cost is what the work has cost, in dollars.
 	cost float64
 }
 
 // SuggestDetails has the model read the pages of a book that say what
 // it is, look it up in the catalogues, and suggest values for the
-// details it lacks. Nothing about the book is changed.
+// details it lacks. When the details are checked, it also suggests
+// values for the ones the book has that the book itself shows to be
+// wrong, and says which it found to be right. Nothing about the book is
+// changed.
 func SuggestDetails(ctx context.Context, opts DetailOptions) (*Suggestions, error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	l := &lookup{opts: opts, stop: stop, read: map[int]bool{}, records: map[string]catalogue.Record{}, suggested: map[string]Suggestion{}}
+	l := &lookup{opts: opts, stop: stop, read: map[int]bool{}, records: map[string]catalogue.Record{}, suggested: map[string]Suggestion{}, matched: map[string]bool{}, printed: map[string]bool{}}
 	if opts.Source != "" {
-		// A PDF that cannot be opened leaves the catalogues to go by.
-		if src, err := openSource(opts.Source); err == nil {
+		// A book that cannot be opened leaves the catalogues to go by.
+		if src, err := openPages(opts.Source); err == nil {
 			defer src.close()
 			l.source = src
-			for _, page := range DetailPages(len(src.kinds)) {
-				if src.kinds[page-1] == textPage || src.kinds[page-1] == scanPage {
+			for _, page := range DetailPages(src.count()) {
+				if src.readable(page) {
 					l.pages = append(l.pages, page)
 				}
 			}
@@ -235,7 +269,11 @@ func SuggestDetails(ctx context.Context, opts DetailOptions) (*Suggestions, erro
 	if len(wanted) == 0 {
 		return nil, errors.New("the book has every detail that can be looked up")
 	}
-	end := converse(ctx, opts.Model, "Suggest details", detailInstruction, l.prompt(wanted), l.tools(), l.spend)
+	title := "Suggest details"
+	if opts.Check {
+		title = "Check details"
+	}
+	end := converse(ctx, opts.Model, title, detailInstruction(opts.Check), l.prompt(wanted), l.tools(), l.spend)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		return nil, cause
 	}
@@ -244,13 +282,15 @@ func SuggestDetails(ctx context.Context, opts DetailOptions) (*Suggestions, erro
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.suggested) == 0 && end.err != nil {
+	if len(l.suggested) == 0 && len(l.matched) == 0 && end.err != nil {
 		return nil, end.err
 	}
-	out := &Suggestions{Suggestions: []Suggestion{}, Pages: len(l.read), Found: []string{}, Model: opts.Model.ID().Model, Cost: l.cost}
+	out := &Suggestions{Suggestions: []Suggestion{}, Matches: []string{}, Pages: len(l.read), Found: []string{}, Model: opts.Model.ID().Model, Cost: l.cost}
 	for _, field := range fields {
 		if s, ok := l.suggested[field]; ok {
 			out.Suggestions = append(out.Suggestions, s)
+		} else if l.matched[field] {
+			out.Matches = append(out.Matches, field)
 		}
 	}
 	for _, record := range l.records {
@@ -282,12 +322,23 @@ func (l *lookup) current(field string) string {
 	return m.Description
 }
 
+// replaceable reports whether a value may be suggested for a detail
+// the book has: its title when that is not worth keeping, and when the
+// details are checked every detail but the description, which is a
+// matter of taste.
+func (l *lookup) replaceable(field string) bool {
+	if l.opts.Check {
+		return field != FieldDescription
+	}
+	return field == FieldTitle && l.opts.ReplaceTitle
+}
+
 // wanted lists the details a value may be suggested for: those the
-// book lacks, and its title when that is not worth keeping.
+// book lacks, and those it has that may be replaced.
 func (l *lookup) wanted() []string {
 	var out []string
 	for _, field := range fields {
-		if l.current(field) == "" || (field == FieldTitle && l.opts.ReplaceTitle) {
+		if l.current(field) == "" || l.replaceable(field) {
 			out = append(out, field)
 		}
 	}
@@ -311,9 +362,13 @@ func (l *lookup) prompt(wanted []string) string {
 			fmt.Fprintf(&sb, " Its %s is written down as %q.", field, value)
 		}
 	}
-	fmt.Fprintf(&sb, "\n\nThe details asked for: %s.\n\n", strings.Join(wanted, ", "))
+	if l.opts.Check {
+		fmt.Fprintf(&sb, "\n\nThe details to check, and to fill in where nothing is written down: %s.\n\n", strings.Join(wanted, ", "))
+	} else {
+		fmt.Fprintf(&sb, "\n\nThe details asked for: %s.\n\n", strings.Join(wanted, ", "))
+	}
 	if len(l.pages) > 0 {
-		fmt.Fprintf(&sb, "The pages you can be shown: %s, of the %d pages of the book.", list(l.pages), len(l.source.kinds))
+		fmt.Fprintf(&sb, "The pages you can be shown: %s, of the %d pages of the book.", list(l.pages), l.source.count())
 	} else {
 		sb.WriteString("The book has no pages you can be shown: go by the catalogues, and suggest only what a record of the same title and author holds.")
 	}
@@ -466,13 +521,22 @@ func (l *lookup) suggest(args SuggestArgs) *tools.ToolCallResult {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var refused []string
-	for _, detail := range args.Details {
-		s, err := l.check(detail)
-		if err != nil {
-			refused = append(refused, fmt.Sprintf("%s: %v", detail.Field, err))
-			continue
+	// What the pages print comes first: an ISBN among it is what lets a record replace a detail.
+	for _, fromRecord := range []bool{false, true} {
+		for _, detail := range args.Details {
+			if (detail.Record != "") != fromRecord {
+				continue
+			}
+			s, err := l.check(detail)
+			switch {
+			case errors.Is(err, errMatches):
+				l.matched[s.Field] = true
+			case err != nil:
+				refused = append(refused, fmt.Sprintf("%s: %v", detail.Field, err))
+			default:
+				l.suggested[s.Field] = s
+			}
 		}
-		l.suggested[s.Field] = s
 	}
 	if len(refused) > 0 {
 		return tools.ResultError(fmt.Sprintf("%d of %d details were kept. These were turned down:\n%s\n"+
@@ -482,17 +546,24 @@ func (l *lookup) suggest(args SuggestArgs) *tools.ToolCallResult {
 	return tools.ResultSuccess(fmt.Sprintf("All %d details were kept. You are done.", len(args.Details)))
 }
 
+// errMatches is what checking a detail returns when the book has that
+// very value already.
+var errMatches = errors.New("that is what the book has already")
+
 // check returns the suggestion a detail makes, or what is wrong with
-// it. The caller holds the lock.
+// it; errMatches comes with the detail it is about. The caller holds
+// the lock.
 func (l *lookup) check(d DetailArgs) (Suggestion, error) {
 	field := strings.ToLower(strings.TrimSpace(d.Field))
 	if !slices.Contains(fields, field) {
 		return Suggestion{}, fmt.Errorf("there is no such detail; the details are %s", strings.Join(fields, ", "))
 	}
 	now := l.current(field)
-	if now != "" && !(field == FieldTitle && l.opts.ReplaceTitle) {
+	if now != "" && !l.replaceable(field) {
 		return Suggestion{}, errors.New("the book has one already, which stays")
 	}
+	// A record of the edition replaces what is written down only when the book prints the ISBN it was found by.
+	trusted := false
 	out := Suggestion{Field: field, Value: strings.TrimSpace(d.Value), Replaces: now}
 	switch {
 	case d.Record != "":
@@ -503,6 +574,7 @@ func (l *lookup) check(d DetailArgs) (Suggestion, error) {
 		if slices.Contains(edition, field) && !record.ByISBN {
 			return Suggestion{}, errors.New("the record was found by title and author, and may be another edition")
 		}
+		trusted = record.ByISBN && l.printed[catalogue.CleanISBN(record.ISBN)]
 		out.Value = strings.TrimSpace(valueOf(record, field))
 		out.Source = record.Source + ", by title and author"
 		if record.ByISBN {
@@ -512,6 +584,7 @@ func (l *lookup) check(d DetailArgs) (Suggestion, error) {
 		if !l.read[d.Page] {
 			return Suggestion{}, fmt.Errorf("page %d was not shown to you", d.Page)
 		}
+		trusted = true
 		out.Source = fmt.Sprintf("Page %d", d.Page)
 		if where := strings.Join(strings.Fields(d.Where), " "); where != "" && len(where) <= 40 {
 			letters := []rune(where)
@@ -531,12 +604,22 @@ func (l *lookup) check(d DetailArgs) (Suggestion, error) {
 			return Suggestion{}, errors.New("that is not an ISBN: its length or its check digit is wrong")
 		}
 		out.Value = isbn
+		if d.Record == "" {
+			l.printed[isbn] = true
+		}
+		if catalogue.CleanISBN(now) == isbn {
+			now = isbn
+		}
 	case FieldPublished:
 		date := meta.Date(out.Value)
 		if date == "" {
 			return Suggestion{}, errors.New("that is not a date: give a year, a year and month, or a full date")
 		}
 		out.Value = date
+		// A page that prints the year alone agrees with a date in that year.
+		if strings.HasPrefix(now, date) {
+			out.Value = now
+		}
 	case FieldLanguage:
 		out.Value = strings.ToLower(out.Value)
 		if !languageCode.MatchString(out.Value) {
@@ -549,8 +632,21 @@ func (l *lookup) check(d DetailArgs) (Suggestion, error) {
 	default:
 		out.Value = strings.Join(strings.Fields(out.Value), " ")
 	}
-	if out.Value == now {
-		return Suggestion{}, errors.New("that is what the book has already")
+	if now != "" && same(field, out.Value, now) {
+		return Suggestion{Field: field}, errMatches
+	}
+	if now != "" && l.opts.Check && !trusted {
+		return Suggestion{}, errors.New("what is written down is replaced only by a page of the book, or by a record found by an ISBN that a page of the book prints")
 	}
 	return out, nil
+}
+
+// same reports whether two values of a detail say the same thing. The
+// code of a language may carry a region, which is not compared.
+func same(field, a, b string) bool {
+	if field == FieldLanguage {
+		a, _, _ = strings.Cut(strings.ToLower(a), "-")
+		b, _, _ = strings.Cut(strings.ToLower(b), "-")
+	}
+	return a == b
 }

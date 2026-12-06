@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,6 +136,10 @@ func (s *Server) detailsOutlook(book *store.Book) (detailsOutlook, error) {
 		if survey, err := s.surveys.of(s.Library.FormatPath(book, source)); err == nil {
 			out.Pages = min(len(restore.DetailPages(survey.Pages)), survey.Scans+survey.Text)
 		}
+	} else if source, ok := book.Format("epub"); ok {
+		if pages, err := restore.PageCount(s.Library.FormatPath(book, source)); err == nil {
+			out.Pages = len(restore.DetailPages(pages))
+		}
 	}
 	out.CostLow = detailsBaseLow + float64(out.Pages)*detailsPageLow
 	out.CostHigh = detailsBaseHigh + float64(out.Pages)*detailsPageHigh
@@ -183,8 +188,9 @@ func (s *Server) getGaps(w http.ResponseWriter, r *http.Request) {
 }
 
 // suggestDetails starts a job in which the language model looks up the
-// details of a book. The job ends with suggestions; the book is not
-// changed.
+// details of a book, or, asked to check, also compares the details it
+// has with what the book prints. The job ends with suggestions; the
+// book is not changed.
 func (s *Server) suggestDetails(w http.ResponseWriter, r *http.Request) {
 	book, err := s.book(r)
 	if err != nil {
@@ -200,9 +206,13 @@ func (s *Server) suggestDetails(w http.ResponseWriter, r *http.Request) {
 		fail(w, errNoModelKey)
 		return
 	}
-	title := fmt.Sprintf("Suggest details for %q", book.Title)
-	job, err := s.startJob(startedBy(r), "details", title, &book.ID, func(ctx context.Context) (any, error) {
-		return s.lookUp(ctx, book.ID, outlook.Limit)
+	check := strings.HasSuffix(r.URL.Path, "/check")
+	kind, title := "details", fmt.Sprintf("Suggest details for %q", book.Title)
+	if check {
+		kind, title = "check", fmt.Sprintf("Check the details of %q", book.Title)
+	}
+	job, err := s.startJob(startedBy(r), kind, title, &book.ID, func(ctx context.Context) (any, error) {
+		return s.lookUp(ctx, book.ID, outlook.Limit, check)
 	})
 	if err != nil {
 		fail(w, err)
@@ -212,8 +222,9 @@ func (s *Server) suggestDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 // lookUp has the language model look up the details of the book with
-// the given ID. It is stopped once it has cost limit dollars.
-func (s *Server) lookUp(ctx context.Context, id int64, limit float64) (*restore.Suggestions, error) {
+// the given ID, and with check also compare the details it has with
+// the book. It is stopped once it has cost limit dollars.
+func (s *Server) lookUp(ctx context.Context, id int64, limit float64, check bool) (*restore.Suggestions, error) {
 	book, err := s.Store.Book(id)
 	if err != nil {
 		return nil, err
@@ -224,10 +235,14 @@ func (s *Server) lookUp(ctx context.Context, id int64, limit float64) (*restore.
 	}
 	opts := restore.DetailOptions{
 		Model: model, Metadata: book.Metadata, ReplaceTitle: fix.FileNameTitle(book.Title),
-		Catalogue: s.catalogue(), Limit: limit,
+		Catalogue: s.catalogue(), Limit: limit, Check: check,
 	}
-	if source, ok := book.Format("pdf"); ok {
-		opts.Source = s.Library.FormatPath(book, source)
+	// The PDF shows the pages as they were printed; an EPUB shows its first and last documents.
+	for _, format := range []string{"pdf", "epub"} {
+		if source, ok := book.Format(format); ok {
+			opts.Source = s.Library.FormatPath(book, source)
+			break
+		}
 	}
 	found, err := restore.SuggestDetails(ctx, opts)
 	if errors.Is(err, restore.ErrEncrypted) {

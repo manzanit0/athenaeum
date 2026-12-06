@@ -41,20 +41,24 @@ const fieldClass =
   "w-full rounded-sm border border-rule bg-sheet px-3 py-2 text-ink placeholder:text-soft/70 " +
   "focus:border-ink focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-ribbon/40";
 
-/** A labelled single line text field. */
+/** What sets apart a field whose value was put there for the reader and waits to be saved. */
+export const markedClass = "border-ink shadow-[inset_3px_0_0_var(--color-leaf)]";
+
+/** A labelled single line text field. With marked, it stands out as holding a value that was put there for the reader. */
 export function Field({
   label,
   hint,
+  marked = false,
   className = "",
   ...rest
-}: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string; hint?: string; marked?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1 block font-medium">
         {label}
       </label>
-      <input id={id} className={fieldClass} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
+      <input id={id} className={`${fieldClass} ${marked ? markedClass : ""}`} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
       {hint && (
         <p id={`${id}-hint`} className="mt-1 text-[0.87rem] text-soft">
           {hint}
@@ -64,19 +68,31 @@ export function Field({
   );
 }
 
-/** A labelled multi line text field. */
+/** A labelled multi line text field, which is marked the way a single line one is. */
 export function TextArea({
   label,
+  hint,
+  marked = false,
   className = "",
   ...rest
-}: { label: string } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: { label: string; hint?: string; marked?: boolean } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const id = useId();
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1 block font-medium">
         {label}
       </label>
-      <textarea id={id} className={`${fieldClass} min-h-32 leading-relaxed`} {...rest} />
+      <textarea
+        id={id}
+        className={`${fieldClass} min-h-32 leading-relaxed ${marked ? markedClass : ""}`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        {...rest}
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-[0.87rem] text-soft">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
