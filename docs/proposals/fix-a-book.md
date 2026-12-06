@@ -7,11 +7,12 @@ Proposal, not built.
 Athenaeum gains one place where a book that is not right is put right: a Fix page per book, which says what is wrong with the cover, the details and the files, and repairs each on its own or all at once.
 
 - **Three repairs.** A cover that is missing or no good is replaced from the internet. Missing details are suggested by Claude, which reads the opening pages and looks the book up. A book with no EPUB or AZW3 is converted, by the built-in converter when it can and by Claude when it cannot.
-- **Athenaeum notices, the person decides.** Books that need fixing are a shelf of their own, and their page says so. Nothing is checked by a model until someone asks.
+- **Athenaeum notices, out of the way.** Books that need fixing are listed on a page of their own, "Needs fixing", in the bar across the top. The shelves and the pages of books show nothing of it. Nothing is checked by a model until someone asks.
+- **One button on every book.** "Fix book" stands beside "Edit book", whether or not anything is wrong.
 - **One rule about what changes.** What is empty is filled in. Whatever would replace something a book already has is shown first and waits for a yes.
 - **Everything can be put back.** A fix keeps what it replaced for 30 days.
 - **Restore is folded in.** Today's "Restore…" becomes the Files step of the Fix page, and learns to make an AZW3 as well.
-- **Six journeys are new**: noticing, fixing a cover, filling in details, converting, fixing everything at once, and fixing several books.
+- **Six journeys are new**: finding what needs fixing, fixing a cover, filling in details, converting, fixing everything at once, and fixing several books.
 
 The pictures are mock-ups made by editing the running pages with a sample library, so type, spacing and colour are the application's own. Names, numbers and costs in them are made up.
 
@@ -70,7 +71,8 @@ Each decision follows a pattern above or a habit Athenaeum already has.
 | Decision | What it means here | Precedent |
 | --- | --- | --- |
 | One Fix page per book | `/books/12/fix` has three sections: Cover, Details, Files. Each says what is wrong, what would fix it and what that costs. | GOV.UK task list; Grimmory's Metadata Center |
-| A shelf, not a badge | "Needs fixing" is a row in the shelves panel with a count. It is absent when the count is zero. Covers on other shelves carry no mark. | Audiobookshelf's Issues filter; Kavita |
+| A page of its own, not a shelf or a badge | "Needs fixing" is a section in the bar across the top, beside Activity. The shelves panel, the covers and the pages of books carry no mark, count or note: browsing looks as it does today. | Kavita's Media Issues tab; Komga's Media Analysis |
+| The way in is always in the same place | "Fix book" is a button beside "Edit book" on every book, the same whether or not something is wrong. | calibre's Edit metadata menu; Audiobookshelf's Match tab |
 | Checks are free and local | What counts as wrong is decided by plain code when a book is added, edited or rescanned. No model is involved in noticing. | calibre's Quality Check |
 | Empty is filled, the rest asks | A fix writes into empty details without asking. A suggestion that replaces a value is shown beside it and waits. | Audiobookshelf, Grimmory, Paperless-ngx, calibre |
 | What you typed is yours | A detail saved from the edit form, and a cover uploaded or chosen by hand, is never offered for replacement by a fix of several books. | Komga, Kavita |
@@ -82,12 +84,12 @@ Each decision follows a pattern above or a habit Athenaeum already has.
 | Categories only from the library's own | A suggested category is one the library already has. | Paperless-ngx |
 | Cost first, with a ceiling | Every step with Claude shows pages to send, an estimate and the amount at which it stops, before it starts. | Restore |
 | Put back for 30 days | A fix keeps the cover, details or EPUB it replaced. Activity offers "Put back". | Zotero; calibre's `ORIGINAL_EPUB` |
-| "Fine as it is" | A book can be taken off the shelf without being changed, check by check or whole. | Komga's Ignore on duplicates |
-| Admins only | Readers see no shelf, no notice and no Fix page; the routes answer `403`. | The multi-user proposal |
+| "Fine as it is" | A book can be taken off the list without being changed, check by check or whole. | Komga's Ignore on duplicates |
+| Admins only | Readers see no Needs fixing section, no "Fix book" button and no Fix page; the routes answer `403`. | The multi-user proposal |
 
 ## What counts as needing fixing
 
-A book is on the shelf when at least one of these holds. They are few on purpose: a shelf that lists half the library is ignored.
+A book is listed under Needs fixing when at least one of these holds. They are few on purpose: a list of half the library is ignored.
 
 | About | Check | In the book's words | Repair | Uses Claude |
 | --- | --- | --- | --- | --- |
@@ -104,29 +106,35 @@ A book is on the shelf when at least one of these holds. They are few on purpose
 
 Three notes:
 
-- **A missing ISBN, series or category alone does not put a book on the shelf.** Many good books have none. They are suggested when details are being suggested anyway.
+- **A missing ISBN, series or category alone does not list a book.** Many good books have none. They are suggested when details are being suggested anyway.
 - **"Details missing" reuses a state the book page already has**, the one that reads "Nothing has been written down about this book yet."
 - **A check that was waved away stays away** until the thing it looked at changes.
 
-## Journey 1: noticing
+## Journey 1: finding what needs fixing, and the way in
 
-Athenaeum says which books need fixing, in the shelves panel and on the book itself.
+Athenaeum keeps a list of the books that need fixing on a page of its own. Browsing is left as it is.
 
-![The shelf called Needs fixing, with five books and what is wrong with each](fix-a-book/shelf.png)
+![The Needs fixing page: five books, what is wrong with each, and a button that fixes all of them](fix-a-book/needs-fixing.png)
 
-*Step 2: the shelf, with what is wrong under each book.*
+*Step 2: the Needs fixing page.*
 
-1. The shelves panel has a row "Needs fixing" under "All books", with a count. It is not there when nothing needs fixing.
-2. The shelf lists those books. Where the format normally stands, each says what is wrong.
-3. A book that needs fixing says so on its own page, above its description, with a link to the Fix page. A book that needs nothing shows nothing.
-4. In the edit view, "Fix this book…" takes the place of "Restore…" at the end of the Files actions, for every book.
-5. After books are added, the notice says how many of them need fixing and leads to the shelf.
+1. The bar across the top has a section "Needs fixing", between "MEGA sync" and "Activity". It carries no count.
+2. The page lists the books with something wrong: a tick box, the book, what is wrong in a few words, and "Fix", which opens the book's Fix page.
+3. "Fix all 5…" at the top fixes every book listed. Ticking books turns it into "Fix 2 selected…" (journey 6).
+4. With nothing to fix the page says so, and says when the library was last checked.
+5. The shelves panel, the covers on a shelf and the page of a book show none of this: no row, no mark, no note.
 
-![The page of a book with a note that it has no cover, is missing details and has no EPUB](fix-a-book/book-notice.png)
+The way into one book's Fix page is a button, in the same place on every book.
 
-*Step 3: the note on the book page.*
+![The page of a book, with a Fix book button beside Edit book](fix-a-book/book-button.png)
 
-The need also shows up where things go wrong. A conversion that comes out badly says what is wrong with it and leads to the Fix page, as a failed conversion of a scanned PDF leads to Restore today.
+*"Fix book" beside "Edit book".*
+
+1. "Fix book" stands beside "Edit book" in the heading of the book, and beside "Done" in the edit view. It reads the same whether or not something is wrong.
+2. For a book with nothing wrong, the Fix page says so in each section, and still offers to look for a better cover, suggest details or convert.
+3. "Restore…" leaves the Files actions of the edit view: the Fix page does that work now.
+
+The need is also named where something goes wrong, in the edit view and nowhere else. A conversion that comes out badly says what is wrong with it and leads to the Fix page, as a failed conversion of a scanned PDF leads to Restore today.
 
 ![The Files part of the edit view, where a poor conversion offers to fix the book](fix-a-book/poor-conversion.png)
 
@@ -134,7 +142,8 @@ The need also shows up where things go wrong. A conversion that comes out badly 
 
 What can go wrong:
 
-- **The shelf is long after the first rescan**: it sorts and searches like any shelf, and "Fix all…" handles it in one go (journey 6).
+- **Nobody opens the page**: nothing is lost. The books stay as they are, and "Fix book" is on each of them.
+- **The list is long after the first rescan**: it sorts and searches, and "Fix all…" handles it in one go (journey 6).
 - **A book is listed that is fine**: "This book is fine as it is" on its Fix page removes it.
 
 ## Journey 2: the Fix page
@@ -148,7 +157,7 @@ The page lists what is wrong in three sections, and each section holds its own r
 1. The page opens on a sentence saying how many things need fixing, and what fixing all of them would cost.
 2. Each section has a mark and a few words at its right: red for something to fix, green for "Nothing to fix". A section with nothing to fix is one line.
 3. Cover, Details and Files can be fixed in any order. "Fix all three" does them in the order that helps: details first, because an ISBN finds the right cover.
-4. At the bottom, "This book is fine as it is" takes the book off the shelf.
+4. At the bottom, "This book is fine as it is" takes the book off the Needs fixing page.
 
 ## Journey 3: fixing a cover
 
@@ -168,7 +177,7 @@ What can go wrong:
 
 - **Nothing is found**: the section says so and offers "Search again…", "Upload one" and, with Claude set up, a pointer to Details: a book with an ISBN is far easier to find a cover for.
 - **The websites cannot be reached**: the section names which, as the cover finder does.
-- **The cover on file cannot be opened**: the shelf shows the title on cloth in its place, and the section says the file is damaged.
+- **The cover on file cannot be opened**: the shelves show the title on cloth in its place, and the section says the file is damaged.
 
 ## Journey 4: filling in details
 
@@ -219,40 +228,49 @@ One press does all a book needs, without anyone watching; what needs an answer w
 
 *Fixing everything in one book.*
 
-1. "Fix all three" on a book, or "Fix all 5…" on the shelf, or "Fix…" in the bar of selected books, starts it.
-2. For several books a dialog says what would be done, to how many books, and what each part costs. Each part can be unticked.
-3. It runs in the background. The page and Activity show how far it has come and what it has cost so far.
-4. Empty details are filled in. A cover is used when it is the cover of the book's ISBN. An EPUB and an AZW3 are added.
-5. Whatever would replace something, and a cover found only by title, is not applied. The book stays on the shelf, which now says what is waiting: "2 suggestions to look at", "3 covers to choose from".
-6. The outcome lists what was done with "Put back" beside each, how long it took and what it cost.
+1. Fixing one book starts with "Fix all three" on its Fix page.
+2. Fixing several starts in one of two places. On the Needs fixing page, "Fix all 5…" takes every book listed, and "Fix 2 selected…" the ticked ones. On any shelf, ticking books brings up the bar of selected books, which gains "Fix…" beside "Send to Kindle".
+3. Either way a dialog says what would be done, to how many books, and what each part costs. Each part can be unticked. Books in a selection with nothing wrong are counted out.
+4. It runs in the background. The Fix page, the Needs fixing page and Activity show how far it has come and what it has cost so far.
+5. Empty details are filled in. A cover is used when it is the cover of the book's ISBN. An EPUB and an AZW3 are added.
+6. Whatever would replace something, and a cover found only by title, is not applied. The book stays on the Needs fixing page, which now says what is waiting: "2 suggestions to look at", "3 covers to choose from".
+7. The outcome lists what was done with "Put back" beside each, how long it took and what it cost.
+
+![The Needs fixing page with its Fix all 5 button](fix-a-book/needs-fixing.png)
+
+*Step 2, the first place: "Fix all 5…" on the Needs fixing page.*
+
+![Three books ticked on a shelf, and the bar of selected books with a Fix button](fix-a-book/selection.png)
+
+*Step 2, the second place: "Fix…" in the bar of selected books.*
 
 ![A dialog listing what fixing five books would do and cost](fix-a-book/fix-several.png)
 
-*Step 2: what fixing five books would do.*
+*Step 3: what fixing five books would do.*
 
 ![The outcome of a fix: a cover, five details and two files added, each of which can be put back](fix-a-book/outcome.png)
 
-*Step 6: what was done to one book.*
+*Step 7: what was done to one book.*
 
-![The shelf after fixing five books: two are gone, three wait for a decision](fix-a-book/waiting.png)
+![The Needs fixing page after fixing five books: two are gone, three wait for a decision](fix-a-book/waiting.png)
 
-*Step 5: the shelf afterwards. It is also the list of what is waiting.*
+*Step 6: the page afterwards. It is also the list of what is waiting.*
 
 What can go wrong:
 
 - **The ceiling is reached**: it stops, keeps what is done, and says which books are left.
 - **It is stopped**: the same. Pages already read are paid for.
-- **One book fails**: the others carry on, and the failed one stays on the shelf with the reason.
+- **One book fails**: the others carry on, and the failed one stays on the Needs fixing page with the reason.
 - **A fix was wrong**: "Put back" on the outcome or in Activity returns the cover or the details to what they were, and removes the files it added.
 
 ## How it would be built
 
-- **Checks** live in a new `internal/fix` package: one function from a book and its files to a list of findings. The library runs it on import, edit and rescan and stores the result in the index, so that the shelf is a query. Waved-away checks go in the book's sidecar, so they survive a rescan and a sync.
+- **Checks** live in a new `internal/fix` package: one function from a book and its files to a list of findings. The library runs it on import, edit and rescan and stores the result in the index, so that the Needs fixing page is a query. Waved-away checks go in the book's sidecar, so they survive a rescan and a sync.
 - **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_detail`. The last takes a field, a value, a source and whether it is a guess; code validates it and holds it. Catalogue search reuses the sources in `internal/covers`.
 - **Suggestions** are held with the job until saved or discarded; nothing is written to the book before that.
 - **Put back** keeps the replaced cover, details and file under the library's details folder for 30 days, keyed by job.
-- **Routes**, all for admins: `GET /api/books/{id}/fix` for the findings and what each repair would involve, `POST /api/books/{id}/fix` to start one or all, `POST /api/books/{id}/fix/details` to save chosen suggestions, `POST /api/fixes` for several books, `POST /api/jobs/{id}/undo`. `GET /api/books` and the facets learn the shelf.
-- **Order of work**: the checks, the shelf and the Fix page with the cover step first, since they need no model; then details; then Restore moved into Files with the AZW3; then several books at once.
+- **Routes**, all for admins: `GET /api/books/{id}/fix` for the findings and what each repair would involve, `POST /api/books/{id}/fix` to start one or all, `POST /api/books/{id}/fix/details` to save chosen suggestions, `POST /api/fixes` for several books, `POST /api/jobs/{id}/undo`. `GET /api/fixes` lists the books that need fixing; `GET /api/books` and the facets are untouched.
+- **Order of work**: the checks, the Needs fixing page and the Fix page with the cover step first, since they need no model; then details; then Restore moved into Files with the AZW3; then several books at once.
 
 ## Decisions to take
 
@@ -260,7 +278,9 @@ The journeys assume the first answer to each.
 
 | Question | Assumed | The alternative |
 | --- | --- | --- |
-| Does a book with only "details missing" go on the shelf? | Yes, when nothing at all is written down | Only no author and file-name titles count; thin details show on the Fix page alone |
+| Where is the list of books that need fixing? | A section in the top bar, with no count | Under Activity, as a second tab; or with a count beside the name |
+| Is "Fix book" shown on a book with nothing wrong? | Yes, always, so that it is always in the same place | Only when a check fails, which makes the book page say something is wrong |
+| Is a book with only "details missing" listed? | Yes, when nothing at all is written down | Only no author and file-name titles count; thin details show on the Fix page alone |
 | How small is too small for a cover? | Under 300 pixels on the shorter side | Under 500, which is where a Kindle screen starts to show it |
 | Does Claude ever write a description? | No. Blurb or catalogue only | Offer one, marked as written by Claude and never ticked |
 | Can Claude suggest a new category? | No. Only ones the library has | Yes, unticked |
