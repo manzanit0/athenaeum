@@ -35,8 +35,8 @@ func TestSetUpHappensOnce(t *testing.T) {
 	if !s.Empty() {
 		t.Fatal("a new store should be empty")
 	}
-	if _, err := s.SetUp("javier", "short"); !errors.Is(err, ErrShort) {
-		t.Fatalf("short password: got %v", err)
+	if _, err := s.SetUp("javier", ""); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("empty password: got %v", err)
 	}
 	if _, err := s.SetUp("not a name", strong); !errors.Is(err, ErrName) {
 		t.Fatalf("bad name: got %v", err)
@@ -58,7 +58,7 @@ func TestTemporaryPasswordJourney(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !user.Temporary || len(password) < MinPassword {
+	if !user.Temporary || len(password) != 19 {
 		t.Fatalf("unexpected account %+v with password of %d", user, len(password))
 	}
 	if _, _, err := s.Add("ines", Reader); !errors.Is(err, ErrTaken) {

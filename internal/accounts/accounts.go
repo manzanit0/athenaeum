@@ -32,9 +32,6 @@ import (
 // accounts and their sessions.
 const File = "accounts.json"
 
-// MinPassword is the shortest password a person may choose.
-const MinPassword = 15
-
 // TemporaryFor is how long a temporary password can be used.
 const TemporaryFor = 7 * 24 * time.Hour
 
@@ -72,8 +69,9 @@ var (
 	// ErrCredentials is returned when a sign-in does not match, whatever
 	// the reason.
 	ErrCredentials = errors.New("that username and password do not match")
-	// ErrShort is returned for a password that is too short.
-	ErrShort = fmt.Errorf("a password has at least %d characters", MinPassword)
+	// ErrEmpty is returned for a password of no characters; any other
+	// length is the person's own choice.
+	ErrEmpty = errors.New("a password cannot be empty")
 	// ErrSame is returned when the new password is the one it replaces.
 	ErrSame = errors.New("the new password must differ from the current one")
 	// ErrCurrent is returned when the current password is wrong.
@@ -244,8 +242,8 @@ func (s *Store) SetUp(name, password string) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	if len(password) < MinPassword {
-		return User{}, ErrShort
+	if password == "" {
+		return User{}, ErrEmpty
 	}
 	hash := hashOf(password)
 	s.lock()
@@ -451,8 +449,8 @@ func (s *Store) SetLibrary(token, path string) error {
 // other sessions. The current password is asked for unless it is a
 // temporary one, which the person has just signed in with.
 func (s *Store) ChangePassword(name, current, chosen, keep string) error {
-	if len(chosen) < MinPassword {
-		return ErrShort
+	if chosen == "" {
+		return ErrEmpty
 	}
 	s.lock()
 	account := s.find(name)

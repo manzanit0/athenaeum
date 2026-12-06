@@ -3,7 +3,6 @@ import { api } from "../api";
 import { useNotices } from "../notices";
 import { useSession } from "../session";
 import { Button, Field, PageHeader, Section } from "../ui";
-import { minPassword } from "./Auth";
 
 /**
  * The page where anyone signed in looks after their own account:
@@ -64,9 +63,7 @@ export function AccountPage({ onSignedOut }: { onSignedOut: () => void }) {
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              hint={`At least ${minPassword} characters.`}
               autoComplete="new-password"
-              minLength={minPassword}
               required
             />
             <Button type="submit" variant="primary" className="self-start" disabled={saving}>

@@ -59,14 +59,14 @@ Each decision follows a pattern above.
 | Hide, do not disable | A reader's pages contain no admin controls. A control that depends on something changeable, such as a Kindle being plugged in, still shows disabled for admins as it does today. | GOV.UK, Smashing Magazine |
 | First-run screen, no default login | The first visit creates the first admin, with no code or default password. Whoever visits first owns the server, so it is set up before it is exposed. | Navidrome, Jellyfin, Komga, Grimmory |
 | A library per session | With accounts on, each signed-in person has their own open library. Readers switch between all of them without changing what anyone else sees. | Kavita, Komga and Jellyfin serve several libraries at once |
-| Generated temporary passwords | Adding someone, or resetting their password, generates a temporary password shown to the admin once. It works for one sign-in within 7 days, after which the person must choose their own. | Immich's admin reset; Jellyfin, Komga and Grimmory also have the admin issue the password |
+| Generated temporary passwords | Adding someone, or resetting their password, generates a temporary password shown to the admin once: 80 random bits written as four groups of four characters, such as `k7mq-x2vp-9hnd-w4tz`, which is easy to read out. It works for one sign-in within 7 days, after which the person must choose their own. | Immich's admin reset; Jellyfin, Komga and Grimmory also have the admin issue the password |
 | No email anywhere | No SMTP settings, no "forgot password" form. | The SMTP failures above |
 | Disable apart from remove | Disabling ends the person's sessions and keeps the account. | Kavita, Audiobookshelf, Jellyfin |
 | The last admin is protected | The only remaining admin cannot be demoted, disabled or removed. | Audiobookshelf's root account |
 | Recovery from the command line | `athenaeum -reset-password <username>` prints a temporary password, for an admin who is locked out. | Immich server commands |
 | Throttle, do not lock | Repeated failed sign-ins are slowed per address and per account. Accounts are never locked out. | Navidrome; OWASP on lockout |
 | Cookie sessions | HttpOnly, Secure, SameSite cookie; 30 days idle; ended on the server at sign-out, password change, disable and remove. | OWASP; Gitea's 31-day default |
-| Passwords | At least 15 characters, no composition rules, one generic error at sign-in. | OWASP |
+| Passwords | No rules about length or composition, beyond not being empty: the people on the server are ones its admin chose, and how strong a password to use is left to each of them. One generic error at sign-in, and repeated failures are slowed down. | OWASP for the error; the length rule it asks for was dropped on purpose |
 
 ## Who can do what
 
@@ -91,7 +91,7 @@ A reader can do three things with a book: find it, read it and download it. Ever
 Three notes on the table:
 
 - **The server decides, not the page.** Every API route is marked read or admin. A reader calling an admin route gets `403`, whatever the interface shows. Hiding controls is for clarity, not protection.
-- **Readers can switch libraries because the open library is per session.** Today the server holds one library open for everyone. With accounts on it opens each library as it is asked for and keeps it open, and every session remembers which one it is looking at. A switch no longer waits for a running job, and jobs keep running in their own library. With accounts off there is still one open library, as today.
+- **Readers can switch libraries because the open library is per session.** Today the server holds one library open for everyone. With accounts on it opens each library as it is asked for and keeps it open, and every session remembers which one it is looking at. A switch no longer waits for a running job, and jobs keep running in their own library. A new session starts in the library the server was started with; with accounts on, nobody changes that from the interface. With accounts off there is still one open library, as today.
 - **Kindle is admin-only rather than reader-with-a-cable.** The Kindle page also imports from and deletes on the device, and a reader at the box can download the file and copy it across.
 
 ## The switch
@@ -107,7 +107,7 @@ One environment variable, `ATHENAEUM_USERS=1`, turns accounts on; unset, which i
 | Who it suits | The macOS app; a server on a trusted network | A server other people reach |
 
 - **The macOS app never sets the variable**, so it cannot show a sign-in screen. It starts the server on `127.0.0.1` with its own environment, and nothing in that path changes.
-- **The interface learns the mode from one field.** `GET /api/system` gains `user`: absent with accounts off, `{name, role}` with them on. Pages show admin controls when `user` is absent or its role is admin, so the accounts-off path renders exactly what it renders today.
+- **The interface learns the mode from one request.** `GET /api/session` answers `{accounts, setup, user}`: `accounts` says whether the mode is on, `setup` whether the first admin is still to be created, and `user` is `{name, role}` once someone is signed in. It is a route of its own, not a field on `/api/system`, because it has to answer before anyone has signed in. Pages show admin controls when accounts are off or the role is admin, so the accounts-off path renders exactly what it renders today.
 - **Accounts live in the home folder, not in a library.** Each library has its own database and can be closed or moved; users and sessions must survive a switch of library. They are not synced to MEGA.
 - **Turning the variable off again does not delete anything.** Accounts stay on disk and return when it is turned back on. With it off the server logs a warning at start if it listens on anything other than loopback.
 - **Behind a reverse proxy**, the session cookie is marked Secure when the request arrived over HTTPS, as reported by the proxy.
@@ -179,7 +179,7 @@ What can go wrong:
 
 - **The temporary password has expired or been replaced**: sign-in fails with the same message as any wrong password, and they ask the admin for another.
 - **Wrong username or password**: one message for both, "That username and password do not match".
-- **The new password is too short, or is the temporary one again**: the form says so.
+- **The new password is the temporary one again**: the form says so.
 - **Forgotten password**: the sign-in screen tells them to ask an admin, who resets it (journey 5). They then repeat this journey from step 1.
 - **A disabled account**: sign-in fails with the same message as a wrong password.
 
@@ -275,7 +275,7 @@ Usernames cannot be changed, and readers cannot delete their own account; both g
 
 ## Decisions taken
 
-Four choices were settled on 5 December 2026 and the journeys above follow them. One is still open.
+Four choices were settled on 5 December 2026 and the journeys above follow them. The mode was then built, and four more were settled on 6 December 2026 as it was. One is still open.
 
 | Question | Decision |
 | --- | --- |
@@ -283,6 +283,10 @@ Four choices were settled on 5 December 2026 and the journeys above follow them.
 | Can a reader use the Kindle? | No. Kindle is admin-only for now |
 | Do readers see every library? | Yes. They can switch between all of them |
 | Is there a record of who reads or downloads what? | No |
+| Must a password have a minimum length? | No. Any password that is not empty is accepted |
+| What does a temporary password look like? | Four groups of four letters and digits, not words |
+| How does the interface learn who is signed in? | From `GET /api/session`, not from `/api/system` |
+| Can the library a new session starts in be changed from the interface? | Not with accounts on. It is the one the server was started with |
 | Will readers use e-reader apps such as KOReader? | Open. Assumed: browser only in this version. The alternative is an OPDS feed with a per-user key, as Kavita does |
 
 Left out on purpose: single sign-on and reverse-proxy header sign-in, per-library and per-book access, self-registration, two-factor sign-in, reading progress per reader, and any record of who read or downloaded what.

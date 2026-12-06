@@ -3,9 +3,6 @@ import { api, type Session, type User } from "../api";
 import { messageOf, sentence } from "../format";
 import { Button, Field, Problem } from "../ui";
 
-/** The shortest password the server accepts. */
-export const minPassword = 15;
-
 /** The card the screens shown before the library sit in. */
 function Card({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
   return (
@@ -57,9 +54,7 @@ export function SetupPage({ onDone }: { onDone: (session: Session) => void }) {
           type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          hint={`At least ${minPassword} characters.`}
           autoComplete="new-password"
-          minLength={minPassword}
           required
         />
         {error && <Problem>{error}</Problem>}
@@ -116,9 +111,7 @@ export function ChoosePasswordPage({ user, onDone }: { user: User; onDone: (sess
           type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          hint={`At least ${minPassword} characters.`}
           autoComplete="new-password"
-          minLength={minPassword}
           autoFocus
           required
         />

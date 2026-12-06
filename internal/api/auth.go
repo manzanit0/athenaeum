@@ -479,7 +479,7 @@ var accountErrors = map[error]int{
 	accounts.ErrUnknown:     http.StatusNotFound,
 	accounts.ErrLastAdmin:   http.StatusConflict,
 	accounts.ErrCredentials: http.StatusUnauthorized,
-	accounts.ErrShort:       http.StatusBadRequest,
+	accounts.ErrEmpty:       http.StatusBadRequest,
 	accounts.ErrSame:        http.StatusBadRequest,
 	accounts.ErrCurrent:     http.StatusBadRequest,
 	accounts.ErrSetUp:       http.StatusConflict,

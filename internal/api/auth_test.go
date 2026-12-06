@@ -209,7 +209,7 @@ func TestFirstVisitorBecomesAdmin(t *testing.T) {
 	if !state.Accounts || !state.Setup || state.User != nil {
 		t.Fatalf("unexpected state before setup: %+v", state)
 	}
-	visitor.do("POST", "/api/setup", credentials{Name: "javier", Password: "short"}, http.StatusBadRequest, nil)
+	visitor.do("POST", "/api/setup", credentials{Name: "javier", Password: ""}, http.StatusBadRequest, nil)
 	visitor.do("POST", "/api/setup", credentials{Name: "javier", Password: chosenPassword}, http.StatusOK, &state)
 	if state.User == nil || state.User.Role != accounts.Admin {
 		t.Fatalf("the first visitor should be an admin: %+v", state)
@@ -233,7 +233,7 @@ func TestTemporaryPasswordOpensOnlyItsReplacement(t *testing.T) {
 	if status, code := lucia.status("GET", "/api/books", nil); status != http.StatusForbidden || code != codePasswordChange {
 		t.Fatalf("books with a temporary password: %d %q", status, code)
 	}
-	lucia.do("PUT", "/api/account/password", passwordChange{Password: "short"}, http.StatusBadRequest, nil)
+	lucia.do("PUT", "/api/account/password", passwordChange{Password: ""}, http.StatusBadRequest, nil)
 	lucia.do("PUT", "/api/account/password", passwordChange{Password: made.Password}, http.StatusBadRequest, nil)
 	lucia.do("PUT", "/api/account/password", passwordChange{Password: chosenPassword}, http.StatusOK, nil)
 	lucia.do("GET", "/api/books", nil, http.StatusOK, nil)
