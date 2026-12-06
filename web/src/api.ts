@@ -100,6 +100,8 @@ export interface Job {
   book_id?: number;
   created_at: string;
   finished_at?: string;
+  /** Who started it, on a server that runs with accounts. */
+  by?: string;
 }
 
 /** How far the restore of a book has come. */
@@ -354,6 +356,38 @@ export interface FolderCheck {
   detail?: string;
 }
 
+/** What a person may do on a server that runs with accounts. */
+export type Role = "admin" | "reader";
+
+/** Someone who may sign in. */
+export interface User {
+  name: string;
+  role: Role;
+  /** A disabled account is kept and cannot sign in. */
+  disabled: boolean;
+  /** A temporary password, issued by an admin, has to be replaced before anything else. */
+  temporary: boolean;
+  last_seen?: string;
+  created: string;
+}
+
+/** Whether the server runs with accounts, and who is signed in. */
+export interface Session {
+  accounts: boolean;
+  /** No account exists yet: the first admin has to be created. */
+  setup: boolean;
+  user?: User;
+}
+
+/** An account with the temporary password to hand its owner, shown this once. */
+export interface Issued {
+  user: User;
+  password: string;
+}
+
+/** The event sent to the window when the server says nobody is signed in any more. */
+export const sessionEnded = "athenaeum:session-ended";
+
 /** An answer in which the server refuses a request, with its reason as a code when it gives one. */
 export class Refusal extends Error {
   code: string;
@@ -377,6 +411,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const response = await fetch(path, init);
   const text = await response.text();
   const data = text ? JSON.parse(text) : undefined;
+  if (data?.code === "signed_out" || data?.code === "password_change") {
+    window.dispatchEvent(new Event(sessionEnded));
+  }
   if (!response.ok && !(response.status === 422 && data?.errors)) {
     throw new Refusal(data?.error ?? `The server answered ${response.status}.`, data?.code);
   }
@@ -394,6 +431,20 @@ function filesForm(files: File[]): FormData {
 
 /** Every call the interface makes, one function per API endpoint. */
 export const api = {
+  session: () => request<Session>("GET", "/api/session"),
+  setUp: (name: string, password: string) => request<Session>("POST", "/api/setup", { name, password }),
+  signInAs: (name: string, password: string) => request<Session>("POST", "/api/session", { name, password }),
+  signOutOf: () => request<Session>("DELETE", "/api/session"),
+  signOutEverywhere: () => request<Session>("DELETE", "/api/account/sessions"),
+  changePassword: (current: string, password: string) =>
+    request<Session>("PUT", "/api/account/password", { current, password }),
+  users: () => request<User[]>("GET", "/api/users"),
+  addUser: (name: string, role: Role) => request<Issued>("POST", "/api/users", { name, role }),
+  changeUser: (name: string, change: { role?: Role; disabled?: boolean }) =>
+    request<User[]>("PATCH", `/api/users/${encodeURIComponent(name)}`, change),
+  resetUser: (name: string) => request<{ password: string }>("POST", `/api/users/${encodeURIComponent(name)}/password`),
+  removeUser: (name: string) => request<User[]>("DELETE", `/api/users/${encodeURIComponent(name)}`),
+
   libraries: () => request<Libraries>("GET", "/api/libraries"),
   openLibrary: (path: string, create: boolean, force: boolean) =>
     request<Libraries>("POST", "/api/libraries", { path, create, force }),

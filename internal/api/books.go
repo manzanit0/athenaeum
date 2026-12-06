@@ -292,7 +292,7 @@ func (s *Server) convertBook(w http.ResponseWriter, r *http.Request) {
 	}
 	title := fmt.Sprintf("Convert %q from %s to %s", book.Title,
 		strings.ToUpper(source.Format), strings.ToUpper(req.To))
-	job, err := s.startJob("convert", title, &book.ID, func(ctx context.Context) (any, error) {
+	job, err := s.startJob(startedBy(r), "convert", title, &book.ID, func(ctx context.Context) (any, error) {
 		return s.convert(ctx, book.ID, source.Format, req.To)
 	})
 	if err != nil {

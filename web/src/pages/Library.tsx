@@ -1,11 +1,12 @@
 import { type DragEvent, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Book } from "../api";
+import { api, type Book, type DeviceStatus } from "../api";
 import { Cover } from "../Cover";
 import { byline, count, languageName } from "../format";
 import { useDebounced, useLoad } from "../hooks";
 import { useNotices } from "../notices";
 import { Link, navigate, replace, useSearch } from "../router";
 import { Selection } from "../Selection";
+import { useAdmin } from "../session";
 import {
   blank,
   type Layout,
@@ -23,6 +24,9 @@ import { SortMenu } from "../SortMenu";
 import { usable, useSystem } from "../system";
 import { Button, buttonClass, Empty, Problem } from "../ui";
 
+/** Stands in for asking about the Kindle when the person may not use it. */
+const noDevice = async (): Promise<DeviceStatus | undefined> => undefined;
+
 /** The query parameter that says the reader came to choose books for the Kindle. */
 const sendParameter = "send";
 
@@ -30,17 +34,21 @@ const sendParameter = "send";
  * One book on the shelf. A click opens it. Its tick box shows while the
  * pointer is over the book, while it has the keyboard, and always on
  * touch screens. While books are being selected, every tick box shows
- * and a click on the book ticks it instead.
+ * and a click on the book ticks it instead. Someone who may not change
+ * the library gets no tick box: there is nothing they could do with a
+ * selection.
  */
 function ShelfBook({
   book,
   ticked,
   selecting,
+  tickable,
   onTick,
 }: {
   book: Book;
   ticked: boolean;
   selecting: boolean;
+  tickable: boolean;
   onTick: () => void;
 }) {
   const formats = book.formats.map((f) => f.format.toUpperCase()).join(", ");
@@ -68,13 +76,15 @@ function ShelfBook({
         <p className="mt-0.5 truncate text-[0.9rem] text-soft">{byline(book.authors)}</p>
         <p className="mt-0.5 text-[0.8rem] text-soft">{formats || "No files"}</p>
       </Link>
-      <input
-        type="checkbox"
-        checked={ticked}
-        onChange={onTick}
-        aria-label={`Select ${book.title}`}
-        className={`absolute left-2 top-2 size-5 cursor-pointer accent-ribbon ${box}`}
-      />
+      {tickable && (
+        <input
+          type="checkbox"
+          checked={ticked}
+          onChange={onTick}
+          aria-label={`Select ${book.title}`}
+          className={`absolute left-2 top-2 size-5 cursor-pointer accent-ribbon ${box}`}
+        />
+      )}
     </li>
   );
 }
@@ -203,6 +213,7 @@ function sentNote(sent: Book[], already: number, empty: number): string {
  */
 export function LibraryPage() {
   const system = useSystem();
+  const admin = useAdmin();
   const { notify, trackAll, attempt } = useNotices();
   const search = useSearch();
   const view = useMemo(() => readView(search), [search]);
@@ -212,7 +223,7 @@ export function LibraryPage() {
   const [dragging, setDragging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [shelves, setShelves] = useState(false);
-  const [sending] = useState(() => new URLSearchParams(window.location.search).has(sendParameter));
+  const [sending] = useState(() => admin && new URLSearchParams(window.location.search).has(sendParameter));
   const [busy, setBusy] = useState(false);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [layout, setLayout] = useState<Layout>(readLayout);
@@ -220,7 +231,7 @@ export function LibraryPage() {
   const books = useLoad(() => api.books(view), [search]);
   const facets = useLoad(() => api.facets(view), [search]);
   const library = useLoad(() => api.facets(blank), []);
-  const device = useLoad(api.device, []);
+  const device = useLoad(admin ? api.device : noDevice, []);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has(sendParameter)) {
@@ -345,12 +356,16 @@ export function LibraryPage() {
   const empty = books.data !== undefined && facets.data !== undefined && total === 0;
   return (
     <div
-      onDragOver={(event) => {
-        event.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={drop}
+      onDragOver={
+        admin
+          ? (event) => {
+              event.preventDefault();
+              setDragging(true);
+            }
+          : undefined
+      }
+      onDragLeave={admin ? () => setDragging(false) : undefined}
+      onDrop={admin ? drop : undefined}
       className={
         "md:grid md:grid-rows-[auto_1fr] " +
         (total > 0 ? "md:grid-cols-[16rem_minmax(0,1fr)] " : "md:grid-cols-[minmax(0,1fr)] ") +
@@ -414,19 +429,21 @@ export function LibraryPage() {
               </div>
             </>
           )}
-          <label
-            className={`${buttonClass("primary")} ml-auto h-[2.6rem] cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ribbon`}
-          >
-            {adding ? "Adding…" : "Add books"}
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              className="sr-only"
-              accept={system.import_formats.map((format) => `.${format}`).join(",")}
-              onChange={(event) => add(Array.from(event.target.files ?? []))}
-            />
-          </label>
+          {admin && (
+            <label
+              className={`${buttonClass("primary")} ml-auto h-[2.6rem] cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ribbon`}
+            >
+              {adding ? "Adding…" : "Add books"}
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                className="sr-only"
+                accept={system.import_formats.map((format) => `.${format}`).join(",")}
+                onChange={(event) => add(Array.from(event.target.files ?? []))}
+              />
+            </label>
+          )}
         </div>
       </div>
 
@@ -445,7 +462,8 @@ export function LibraryPage() {
 
       <div className="min-w-0 px-5 pb-7 md:col-start-[-2] md:row-start-2 md:px-10 md:pb-9">
         {books.error && <Problem>The library could not be loaded: {books.error}</Problem>}
-        {empty && (
+        {empty && !admin && <Empty title="This library has no books yet" />}
+        {empty && admin && (
           <Empty title="Your library is empty">
             Choose <strong className="font-semibold text-ink">Add books</strong> or drop files anywhere on this page.
             EPUB, MOBI, AZW3, PDF and {Math.max(system.import_formats.length - 4, 0)} other formats are accepted.
@@ -476,7 +494,7 @@ export function LibraryPage() {
                 sort={view.sort}
                 onSort={(sort) => show({ ...view, sort })}
                 ticked={ticked}
-                onTick={tick}
+                onTick={admin ? tick : undefined}
               />
             )}
             {layout === "grid" && (
@@ -487,6 +505,7 @@ export function LibraryPage() {
                     book={book}
                     ticked={ticked.has(book.id)}
                     selecting={selecting}
+                    tickable={admin}
                     onTick={() => tick(book.id)}
                   />
                 ))}

@@ -6,12 +6,13 @@
 # stand-in for the language model that restores books and, built in with
 # the fakecovers tag, a stand-in for the websites that covers are found
 # on. Converting to EPUB for a preview yields the almanac fixture,
-# whatever the book.
+# whatever the book. ATHENAEUM_E2E_WORK names the scratch folder, so
+# that a second server, the one that runs with accounts, keeps its own.
 set -eu
 cd "$(dirname "$0")/.."
 
 PORT="${ATHENAEUM_E2E_PORT:-8091}"
-WORK="$PWD/e2e/.work"
+WORK="$PWD/e2e/${ATHENAEUM_E2E_WORK:-.work}"
 
 rm -rf "$WORK"
 mkdir -p "$WORK/bin" "$WORK/fixtures" "$WORK/kindle/documents" "$WORK/mega"

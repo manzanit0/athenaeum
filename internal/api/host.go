@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
+	"github.com/manzanit0/athenaeum/internal/accounts"
 	"github.com/manzanit0/athenaeum/internal/home"
 )
 
@@ -38,6 +40,10 @@ const defaultName = "Default library"
 // the request did not ask for that.
 var errBusy = errors.New("something is still running in the open library")
 
+// errAdminOnly is returned when a reader asks for a library the server
+// does not know yet.
+var errAdminOnly = errors.New("only an admin can add a library")
+
 // refusal is an error worded for the reader: the reason a folder
 // cannot be opened as a library.
 type refusal string
@@ -48,9 +54,12 @@ func (r refusal) Error() string {
 }
 
 // Host serves the web interface, the list of libraries and the API of
-// the library that is open. One library is open at a time; the host
-// moves from one to another without the process restarting, and runs
-// with none when the one it should open cannot be.
+// the library that is open. Without accounts one library is open at a
+// time; the host moves from one to another without the process
+// restarting, and runs with none when the one it should open cannot be.
+// With accounts every session looks at a library of its own choosing:
+// the host opens each as it is asked for and keeps it open, so that one
+// person changing library changes nothing for the others.
 type Host struct {
 	// Home remembers the libraries and which one to open.
 	Home *home.Home
@@ -59,13 +68,21 @@ type Host struct {
 	Open func(dir string) (*Server, func(), error)
 	// UI is the built web interface.
 	UI fs.FS
+	// Accounts holds the people who may sign in. Nil runs the server
+	// without accounts: nobody signs in and everybody may do everything.
+	Accounts *accounts.Store
+	// throttle slows repeated failed sign-ins down.
+	throttle throttle
 	// switching lets one change of library happen at a time.
 	switching sync.Mutex
 	// mu guards current and problem. Requests to the open library hold
 	// it for reading, so a change of library waits for them to finish.
 	mu sync.RWMutex
-	// current is the open library, or nil when there is none.
+	// current is the open library, or nil when there is none. With
+	// accounts it is the one a session looks at until it chooses another.
 	current *openLibrary
+	// others holds the other libraries sessions look at, by folder.
+	others map[string]*openLibrary
 	// problem says why no library is open, when one should be.
 	problem *Problem
 }
@@ -161,21 +178,54 @@ func (h *Host) Close() {
 		h.current.close()
 		h.current = nil
 	}
+	for path, other := range h.others {
+		other.close()
+		delete(h.others, path)
+	}
+}
+
+// table lists the endpoints that do not belong to one library, with
+// who may call each. Those about accounts exist only on a server that
+// runs with them.
+func (h *Host) table() []route {
+	routes := []route{
+		{forAnyone, "GET /api/health", h.health},
+		{forAnyone, "GET /api/session", h.session},
+		{forReaders, "GET /api/libraries", h.list},
+		{forReaders, "POST /api/libraries", h.change},
+		{forAdmins, "DELETE /api/libraries", h.forget},
+		{forAdmins, "GET /api/libraries/check", h.check},
+		{forAdmins, "GET /api/libraries/folders", h.folders},
+		{forReaders, "/api/", h.library},
+	}
+	if h.Accounts == nil {
+		return routes
+	}
+	return append(routes,
+		route{forAnyone, "POST /api/setup", h.setUp},
+		route{forAnyone, "POST /api/session", h.signIn},
+		route{forAnyone, "DELETE /api/session", h.signOut},
+		route{forReaders, "PUT /api/account/password", h.changePassword},
+		route{forReaders, "DELETE /api/account/sessions", h.signOutEverywhere},
+		route{forAdmins, "GET /api/users", h.listUsers},
+		route{forAdmins, "POST /api/users", h.addUser},
+		route{forAdmins, "PATCH /api/users/{name}", h.changeUser},
+		route{forAdmins, "POST /api/users/{name}/password", h.resetUser},
+		route{forAdmins, "DELETE /api/users/{name}", h.removeUser},
+	)
 }
 
 // Handler returns the HTTP handler serving the web interface, the
-// libraries and the open library's API.
+// libraries and the open library's API. With accounts, the API answers
+// only to someone signed in.
 func (h *Host) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", h.health)
-	mux.HandleFunc("GET /api/libraries", h.list)
-	mux.HandleFunc("POST /api/libraries", h.change)
-	mux.HandleFunc("DELETE /api/libraries", h.forget)
-	mux.HandleFunc("GET /api/libraries/check", h.check)
-	mux.HandleFunc("GET /api/libraries/folders", h.folders)
-	mux.HandleFunc("/api/", h.library)
+	mount(mux, h.table())
 	mux.Handle("/", serveUI(h.UI))
-	return logRequests(mux)
+	if h.Accounts == nil {
+		return logRequests(mux)
+	}
+	return logRequests(h.gate(mux))
 }
 
 // health reports that the server is running, with or without a library.
@@ -183,20 +233,117 @@ func (h *Host) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// library hands a request to the open library, or says there is none.
+// library hands a request to the library it looks at, or says there is
+// none.
 func (h *Host) library(w http.ResponseWriter, r *http.Request) {
+	path := h.chosen(identityOf(r))
+	if path != "" {
+		if err := h.ensure(path); err != nil {
+			writeCoded(w, http.StatusServiceUnavailable, codeNoLibrary, "the library could not be opened: "+err.Error())
+			return
+		}
+	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if h.current == nil {
+	library := h.current
+	if path != "" && (library == nil || library.path != path) {
+		library = h.others[path]
+	}
+	if library == nil {
 		writeCoded(w, http.StatusServiceUnavailable, codeNoLibrary, "no library is open")
 		return
 	}
-	h.current.handler.ServeHTTP(w, r)
+	library.handler.ServeHTTP(w, r)
 }
 
-// list returns the known libraries and which one is open.
-func (h *Host) list(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, h.view())
+// chosen returns the folder of the library a session chose to look at,
+// or an empty string when it looks at the default one: because there
+// are no accounts, because it never chose, or because the library it
+// chose has since been removed from the list.
+func (h *Host) chosen(id *identity) string {
+	if id == nil || id.library == "" || !slices.Contains(h.Home.Libraries(), id.library) {
+		return ""
+	}
+	return id.library
+}
+
+// looking returns the folder of the library a request looks at, or an
+// empty string for none.
+func (h *Host) looking(r *http.Request) string {
+	if path := h.chosen(identityOf(r)); path != "" {
+		return path
+	}
+	return h.openPath()
+}
+
+// isOpen reports whether the library in path is open.
+func (h *Host) isOpen(path string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return (h.current != nil && h.current.path == path) || h.others[path] != nil
+}
+
+// ensure opens the library in path beside the ones that are open,
+// unless it is open already.
+func (h *Host) ensure(path string) error {
+	if h.isOpen(path) {
+		return nil
+	}
+	h.switching.Lock()
+	defer h.switching.Unlock()
+	if h.isOpen(path) {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return errors.New("the folder cannot be found")
+	}
+	opened, err := h.open(path)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.others == nil {
+		h.others = map[string]*openLibrary{}
+	}
+	h.others[path] = opened
+	return nil
+}
+
+// choose makes a session look at the library in the folder a request
+// names, and returns that folder. Nothing changes for anybody else.
+// Readers choose among the known libraries; an admin can also name a
+// folder that is new to the server, as without accounts.
+func (h *Host) choose(id *identity, req openRequest) (string, error) {
+	check := home.Inspect(req.Path)
+	known := slices.Contains(h.Home.Libraries(), check.Path)
+	if !known {
+		if id.user.Role != accounts.Admin {
+			return "", errAdminOnly
+		}
+		if err := allowed(check, req.Create); err != nil {
+			return "", err
+		}
+		if check.Kind == home.KindNew {
+			if err := os.Mkdir(check.Path, 0o755); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := h.ensure(check.Path); err != nil {
+		return "", refusal("the library could not be opened: " + err.Error())
+	}
+	if !known {
+		if err := h.Home.Add(check.Path); err != nil {
+			return "", err
+		}
+	}
+	return check.Path, h.Accounts.SetLibrary(id.token, check.Path)
+}
+
+// list returns the known libraries and which one the request looks at.
+func (h *Host) list(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.view(h.looking(r)))
 }
 
 // check says what is at a typed path, without changing anything.
@@ -217,16 +364,25 @@ func (h *Host) change(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	var err error
+	path := ""
+	if id := identityOf(r); id != nil {
+		path, err = h.choose(id, req)
+	} else if err = h.Switch(req.Path, req.Create, req.Force); err == nil {
+		path = h.openPath()
+	}
 	var refused refusal
-	switch err := h.Switch(req.Path, req.Create, req.Force); {
+	switch {
 	case errors.Is(err, errBusy):
 		writeCoded(w, http.StatusConflict, codeBusy, err.Error())
+	case errors.Is(err, errAdminOnly):
+		writeCoded(w, http.StatusForbidden, codeAdminOnly, err.Error())
 	case errors.As(err, &refused):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case err != nil:
 		fail(w, err)
 	default:
-		writeJSON(w, http.StatusOK, h.view())
+		writeJSON(w, http.StatusOK, h.view(path))
 	}
 }
 
@@ -235,8 +391,12 @@ func (h *Host) forget(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	h.switching.Lock()
 	defer h.switching.Unlock()
-	if h.openPath() == path {
+	if h.openPath() == path || h.looking(r) == path {
 		writeError(w, http.StatusConflict, home.ErrOpen.Error())
+		return
+	}
+	if err := h.letGo(path); err != nil {
+		writeCoded(w, http.StatusConflict, codeBusy, err.Error())
 		return
 	}
 	if err := h.Home.Forget(path); err != nil {
@@ -244,7 +404,25 @@ func (h *Host) forget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.forgetProblem(path)
-	writeJSON(w, http.StatusOK, h.view())
+	writeJSON(w, http.StatusOK, h.view(h.looking(r)))
+}
+
+// letGo closes the library in path when it was opened beside the
+// default one for a session that looked at it. Those sessions go back
+// to the default library. It refuses while a job runs there.
+func (h *Host) letGo(path string) error {
+	h.mu.Lock()
+	other := h.others[path]
+	if other != nil && other.server.Busy() {
+		h.mu.Unlock()
+		return errBusy
+	}
+	delete(h.others, path)
+	h.mu.Unlock()
+	if other != nil {
+		other.close()
+	}
+	return nil
 }
 
 // Switch opens the library in the folder at a typed path and closes the
@@ -341,15 +519,13 @@ func (h *Host) forgetProblem(path string) {
 	}
 }
 
-// view describes the libraries as the API shows them.
-func (h *Host) view() librariesView {
+// view describes the libraries as the API shows them to someone
+// looking at the one in the folder current, or at none when it is empty.
+func (h *Host) view(current string) librariesView {
 	h.mu.RLock()
-	current, problem := h.current, h.problem
+	problem := h.problem
 	h.mu.RUnlock()
-	view := librariesView{Home: h.Home.Dir(), Problem: problem, Libraries: []libraryView{}}
-	if current != nil {
-		view.Current = current.path
-	}
+	view := librariesView{Home: h.Home.Dir(), Current: current, Problem: problem, Libraries: []libraryView{}}
 	for _, path := range h.Home.Libraries() {
 		view.Libraries = append(view.Libraries, libraryView{
 			Path: path, Name: h.nameOf(path), State: stateOf(path, view.Current),

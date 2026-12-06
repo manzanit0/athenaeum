@@ -126,6 +126,41 @@ export function Problem({ children }: { children: ReactNode }) {
   );
 }
 
+/** A dialog holding a short form or a message. It closes on Escape; what closes it otherwise is up to its content. */
+export function Dialog({
+  open,
+  title,
+  children,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (open && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+    if (!open && dialog?.open) {
+      dialog.close();
+    }
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={onClose}
+      onClose={onClose}
+      className="m-auto w-[min(31rem,calc(100vw-2rem))] rounded-sm border border-ink bg-sheet p-6 text-ink"
+    >
+      <h2 className="font-display text-[1.35rem] font-medium">{title}</h2>
+      {open && children}
+    </dialog>
+  );
+}
+
 /** A dialog asking the reader to confirm a destructive action. */
 export function Confirm({
   open,

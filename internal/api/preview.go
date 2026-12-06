@@ -141,7 +141,7 @@ func (s *Server) getPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := os.Stat(epub); err != nil && doc.Kind == "" {
-		s.preparePreview(w, book, source, epub)
+		s.preparePreview(w, r, book, source, epub)
 		return
 	}
 	outline, err := preview.ReadOutline(epub)
@@ -156,7 +156,7 @@ func (s *Server) getPreview(w http.ResponseWriter, r *http.Request) {
 
 // preparePreview answers with the job converting source, a file of book,
 // into the EPUB at target, starting it unless it is already running.
-func (s *Server) preparePreview(w http.ResponseWriter, book *store.Book, source store.Format, target string) {
+func (s *Server) preparePreview(w http.ResponseWriter, r *http.Request, book *store.Book, source store.Format, target string) {
 	if convert.Kept(source.Format) {
 		fail(w, convert.KeptError(source.Format))
 		return
@@ -179,7 +179,7 @@ func (s *Server) preparePreview(w http.ResponseWriter, book *store.Book, source 
 	}
 	file := s.Library.FormatPath(book, source)
 	title := fmt.Sprintf("Prepare a preview of %q", book.Title)
-	job, err := s.startJob("preview", title, &book.ID, func(ctx context.Context) (any, error) {
+	job, err := s.startJob(startedBy(r), "preview", title, &book.ID, func(ctx context.Context) (any, error) {
 		defer s.forgetPreviewJob(target)
 		return nil, s.render(ctx, book.UUID, source.Format, file, target)
 	})

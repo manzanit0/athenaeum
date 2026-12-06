@@ -8,6 +8,7 @@ e2e/node_modules/
 
 # End-to-end test scratch files and reports
 e2e/.work/
+e2e/.work-accounts/
 e2e/test-results/
 e2e/playwright-report/
 

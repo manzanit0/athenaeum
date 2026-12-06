@@ -227,7 +227,7 @@ func (s *Server) restoreBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := fmt.Sprintf("Restore %q", book.Title)
-	job, err := s.startTrackedJob("restore", title, &book.ID, func(ctx context.Context, report func(any)) (any, error) {
+	job, err := s.startTrackedJob(startedBy(r), "restore", title, &book.ID, func(ctx context.Context, report func(any)) (any, error) {
 		return s.restore(ctx, book.ID, outlook.Limit, report)
 	})
 	if err != nil {

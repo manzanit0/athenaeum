@@ -3,6 +3,7 @@ import type { Facets } from "./api";
 import { type Branch, branches, leaf, same, separator } from "./categories";
 import { languageName } from "./format";
 import { Link } from "./router";
+import { useAdmin } from "./session";
 import { blank, narrowed, type View } from "./shelf";
 
 /** How many top-level categories are listed before the rest are put behind "Show more". */
@@ -82,6 +83,7 @@ function Categories({
   onShow: (view: View) => void;
 }) {
   const id = useId();
+  const admin = useAdmin();
   const [wanted, setWanted] = useState("");
   const [all, setAll] = useState(false);
   const needle = wanted.trim().toLowerCase();
@@ -170,7 +172,7 @@ function Categories({
           />
         </li>
       )}
-      {facets.tags.length > 0 && (
+      {admin && facets.tags.length > 0 && (
         <li className="pl-3 pt-1.5">
           <Link to="/categories" className="text-[0.9rem] text-soft underline underline-offset-4 hover:text-ribbon-deep">
             Manage categories
