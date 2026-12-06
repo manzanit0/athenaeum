@@ -155,9 +155,10 @@ type Store struct {
 	data content
 	// saved is when the file was last written.
 	saved time.Time
-	// stamp is the modification time of the file as this store last
-	// read or wrote it; another time means something else changed it.
-	stamp time.Time
+	// stamp is the file as this store last read or wrote it, or nil
+	// when there was none; a different file means something else
+	// changed it.
+	stamp fs.FileInfo
 	// now tells the time; the tests replace it.
 	now func() time.Time
 }
@@ -171,7 +172,7 @@ func Open(dir string) (*Store, error) {
 
 // read loads the file, or nothing when there is none.
 func (s *Store) read() error {
-	s.data, s.stamp = content{}, time.Time{}
+	s.data, s.stamp = content{}, nil
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -182,7 +183,7 @@ func (s *Store) read() error {
 	if err := json.Unmarshal(data, &s.data); err != nil {
 		return fmt.Errorf("reading %s: %w", s.path, err)
 	}
-	s.stamp = modified(s.path)
+	s.stamp = stat(s.path)
 	return nil
 }
 
@@ -191,21 +192,31 @@ func (s *Store) read() error {
 // while the server runs, or its owner deleting the file to start over.
 func (s *Store) lock() {
 	s.mu.Lock()
-	if !modified(s.path).Equal(s.stamp) {
+	if changed(s.stamp, stat(s.path)) {
 		if err := s.read(); err != nil {
 			slog.Error("reading the accounts again", "error", err)
 		}
 	}
 }
 
-// modified returns when the file at path was last changed, or the zero
-// time when there is none.
-func modified(path string) time.Time {
+// stat describes the file at path, or returns nil when there is none.
+func stat(path string) fs.FileInfo {
 	info, err := os.Stat(path)
 	if err != nil {
-		return time.Time{}
+		return nil
 	}
-	return info.ModTime()
+	return info
+}
+
+// changed reports whether the file is no longer the one seen before.
+// Every save puts a new file in place, so a change shows as another
+// file even when it lands within one tick of the clock that stamps
+// modification times, which on Linux is several milliseconds long.
+func changed(before, now fs.FileInfo) bool {
+	if before == nil || now == nil {
+		return before != nil || now != nil
+	}
+	return !os.SameFile(before, now) || !before.ModTime().Equal(now.ModTime()) || before.Size() != now.Size()
 }
 
 // Empty reports whether there is no account yet.
@@ -518,7 +529,7 @@ func (s *Store) save() error {
 	if err := os.Rename(s.path+".tmp", s.path); err != nil {
 		return err
 	}
-	s.stamp = modified(s.path)
+	s.stamp = stat(s.path)
 	return nil
 }
 
