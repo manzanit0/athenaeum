@@ -148,6 +148,61 @@ export interface RestoreOutlook {
   replaces: boolean;
 }
 
+/** What looking up the details of a book would involve. */
+export interface DetailsOutlook {
+  /** Whether the key of the language model is known. */
+  configured: boolean;
+  /** How many pages of the book would be sent. */
+  pages: number;
+  cost_low: number;
+  cost_high: number;
+  /** The cost at which the search is stopped. */
+  limit: number;
+}
+
+/** What a book is missing, each with what would fill it. */
+export interface Gaps {
+  /** What is wrong with the cover, if anything. */
+  cover: "" | "missing" | "small";
+  /** Whether the details are worth looking up. */
+  details: boolean;
+  /** How an EPUB can be made for a book without one, if it can. */
+  epub: "" | "convert" | "restore";
+  suggest: DetailsOutlook;
+}
+
+/** The details of a book a value can be suggested for. */
+export type DetailField = "title" | "authors" | "publisher" | "published" | "language" | "isbn" | "description";
+
+/** A value suggested for one detail of a book. */
+export interface Suggestion {
+  field: DetailField;
+  /** The value; several authors are separated by commas. */
+  value: string;
+  /** Where the value is from, in words. */
+  source: string;
+  /** The value the book has now, when it has one. */
+  replaces?: string;
+}
+
+/** What looking up the details of a book found. */
+export interface SuggestedDetails {
+  suggestions: Suggestion[];
+  /** How many pages of the book were read. */
+  pages: number;
+  /** The catalogues the book was found in. */
+  found: string[];
+  cost: number;
+}
+
+/** Returns what a finished search for the details of a book found. */
+export function suggestedDetailsOf(job: Job): SuggestedDetails | undefined {
+  const found = job.result as Partial<SuggestedDetails> | undefined;
+  return job.kind === "details" && job.status === "done" && Array.isArray(found?.suggestions)
+    ? (found as SuggestedDetails)
+    : undefined;
+}
+
 /** Returns how far a running restore has come, when it has said. */
 export function restoreProgressOf(job: Job): RestoreProgress | undefined {
   const progress = job.progress as Partial<RestoreProgress> | undefined;
@@ -463,7 +518,9 @@ export const api = {
   renameTag: (from: string, to: string) => request<{ books: number }>("POST", "/api/books/tags/rename", { from, to }),
   book: (id: number) => request<Book>("GET", `/api/books/${id}`),
   importBooks: (files: File[]) => request<ImportResult>("POST", "/api/books", filesForm(files)),
-  updateBook: (id: number, metadata: Metadata) => request<Book>("PATCH", `/api/books/${id}`, metadata),
+  updateBook: (id: number, metadata: Partial<Metadata>) => request<Book>("PATCH", `/api/books/${id}`, metadata),
+  gaps: (id: number) => request<Gaps>("GET", `/api/books/${id}/gaps`),
+  suggestDetails: (id: number) => request<Job>("POST", `/api/books/${id}/details/suggest`),
   deleteBook: (id: number) => request<void>("DELETE", `/api/books/${id}`),
   setCover: (id: number, image: Blob) => request<Book>("PUT", `/api/books/${id}/cover`, image),
   removeCover: (id: number) => request<Book>("DELETE", `/api/books/${id}/cover`),

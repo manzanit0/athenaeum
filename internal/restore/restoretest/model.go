@@ -37,7 +37,19 @@ var (
 	// stretched matches one line of the list of title lines and
 	// stretches set in capitals.
 	stretched = regexp.MustCompile(`(?m)^([tc]\d+) \| \d+ \| (.+)$`)
+	// filed matches how a book whose details are looked up is filed.
+	filed = regexp.MustCompile(`^A book is filed as "((?:[^"\\]|\\.)*)"`)
+	// showable matches the first of the pages that can be shown.
+	showable = regexp.MustCompile(`The pages you can be shown: (\d+)`)
+	// record matches the first line of a record a search found.
+	record = regexp.MustCompile(`(?m)^(r\d+) \| `)
+	// held matches a detail a record holds.
+	held = regexp.MustCompile(`(?m)^    (\w+): `)
 )
+
+// ISBN is the number the stand-in reads on the first page it is shown
+// of a book whose details it looks up.
+const ISBN = "9780306406157"
 
 // Model stands in for a language model. Asked for pages, it reads them
 // and saves a page with text as the text it was shown, a line set large
@@ -151,6 +163,9 @@ func (m *Model) next(messages []chat.Message, kit []tools.Tool) []tools.ToolCall
 			results = append(results, text)
 		}
 	}
+	if offered(kit, restore.ToolSuggestDetails) {
+		return details(prompt, results, made)
+	}
 	if offered(kit, restore.ToolSetHeadings) {
 		var calls []tools.ToolCall
 		if headings := standardised(prompt); len(headings) > 0 && made[restore.ToolSetHeadings] == 0 {
@@ -212,6 +227,49 @@ func (m *Model) next(messages []chat.Message, kit []tools.Tool) []tools.ToolCall
 		return []tools.ToolCall{call(restore.ToolJudgeSample, restore.JudgeArgs{Good: m.Decline == "", Reason: reason})}
 	}
 	return nil
+}
+
+// details returns the tool calls the stand-in makes next to look up
+// the details of a book: it reads the first page it can be shown, on
+// which it finds an ISBN, searches the catalogues by that, or by the
+// title the book is filed under when it has no pages, and suggests
+// every detail the first record holds. It asks for the ISBN to be
+// taken from the page, and for a detail nobody asked for, which is
+// turned down.
+func details(prompt string, results []string, made map[string]int) []tools.ToolCall {
+	page := 0
+	if match := showable.FindStringSubmatch(prompt); match != nil {
+		page, _ = strconv.Atoi(match[1])
+	}
+	switch {
+	case page > 0 && made[restore.ToolReadPages] == 0:
+		return []tools.ToolCall{call(restore.ToolReadPages, restore.ReadArgs{From: page, To: page})}
+	case made[restore.ToolSearchCatalogues] == 0:
+		args := restore.SearchArgs{}
+		if match := filed.FindStringSubmatch(prompt); match != nil {
+			args.Title, _ = strconv.Unquote(`"` + match[1] + `"`)
+		}
+		if page > 0 {
+			args.ISBN = ISBN
+		}
+		return []tools.ToolCall{call(restore.ToolSearchCatalogues, args)}
+	case made[restore.ToolSuggestDetails] > 0:
+		return nil
+	}
+	found := results[len(results)-1]
+	match := record.FindStringSubmatch(found)
+	if match == nil {
+		return []tools.ToolCall{call(restore.ToolSuggestDetails, restore.SuggestArgs{Details: []restore.DetailArgs{}})}
+	}
+	list := []restore.DetailArgs{{Field: "series", Value: "Soundings", Record: match[1]}}
+	for _, field := range held.FindAllStringSubmatch(found, -1) {
+		detail := restore.DetailArgs{Field: field[1], Record: match[1]}
+		if field[1] == restore.FieldISBN && page > 0 {
+			detail = restore.DetailArgs{Field: field[1], Value: ISBN, Page: page, Where: "copyright page"}
+		}
+		list = append(list, detail)
+	}
+	return []tools.ToolCall{call(restore.ToolSuggestDetails, restore.SuggestArgs{Details: list})}
 }
 
 // skips reports whether the stand-in never saves the given page.

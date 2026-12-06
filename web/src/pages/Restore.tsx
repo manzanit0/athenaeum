@@ -179,7 +179,7 @@ function Offer({
       <div className="max-w-[62ch] space-y-2 text-soft">
         <p>
           It reads the first {count(outlook.sample, "page")} and ends there, for the cost of those pages, if the book
-          would not come out well. Otherwise it runs to the end without you and adds the EPUB to the book.
+          would not come out well. Otherwise it runs to the end without you and adds the EPUB to the book, with an AZW3 made from it for the Kindle.
         </p>
         <p>The pages are sent to Anthropic to be read. The PDF is kept as it is.</p>
         {outlook.replaces && <p className="text-ink">This book already has an EPUB. The restored one takes its place.</p>}

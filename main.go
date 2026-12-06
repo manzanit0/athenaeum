@@ -208,15 +208,16 @@ func (cfg config) newServer(dir string, st *store.Store) (*api.Server, error) {
 	}
 	accounts := &megasync.Accounts{Service: megaService(), Secrets: secrets}
 	srv := &api.Server{
-		Store:    st,
-		Library:  lib,
-		Tools:    tools,
-		Syncer:   &megasync.Syncer{Accounts: accounts, Store: st, Library: lib, Trash: filepath.Join(dir, "trash")},
-		Previews: &preview.Cache{Dir: filepath.Join(dir, "cache", "preview")},
-		Secrets:  secrets,
-		Model:    restoreModel(),
-		Covers:   coverFinder(),
-		ModelKey: cfg.modelKey,
+		Store:     st,
+		Library:   lib,
+		Tools:     tools,
+		Syncer:    &megasync.Syncer{Accounts: accounts, Store: st, Library: lib, Trash: filepath.Join(dir, "trash")},
+		Previews:  &preview.Cache{Dir: filepath.Join(dir, "cache", "preview")},
+		Secrets:   secrets,
+		Model:     restoreModel(),
+		Covers:    coverFinder(),
+		Catalogue: bookCatalogue(),
+		ModelKey:  cfg.modelKey,
 		Defaults: map[string]string{
 			api.SettingMegaFolder: megasync.Normalize(cfg.megaFolder),
 			api.SettingKindlePath: cfg.kindlePath,

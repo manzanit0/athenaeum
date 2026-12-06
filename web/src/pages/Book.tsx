@@ -1,8 +1,9 @@
-import { type FormEvent, Fragment, useEffect, useId, useState } from "react";
-import { api, type Book, type DeviceStatus, downloadUrl, type Metadata, warningsOf } from "../api";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { api, type Book, coverUrl, type DeviceStatus, downloadUrl, type Gaps, type Metadata, warningsOf } from "../api";
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
+import { SuggestDetails } from "../Gaps";
 import { byline, bytes, count, languageName, monthNames, publishedOn, splitList } from "../format";
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
@@ -11,6 +12,9 @@ import { useAdmin } from "../session";
 import { blank, shelfHref, viewHref } from "../shelf";
 import { usable, useSystem } from "../system";
 import { Button, buttonClass, Confirm, Field, Problem, Section, TextArea } from "../ui";
+
+/** Stands in for asking what a book is missing when nothing is offered for it. */
+const noGaps = async (): Promise<Gaps | undefined> => undefined;
 
 /** Stands in for asking about the Kindle when the person may not use it. */
 const noDevice = async (): Promise<DeviceStatus | undefined> => undefined;
@@ -236,9 +240,11 @@ function DetailsForm({
 
 /**
  * What is known about a book, as text: its description and the details
- * that are filled in.
+ * that are filled in. When the details are worth looking up, suggest
+ * is the offer to: it ends the sentence that says nothing is known, or
+ * follows what is.
  */
-function About({ book }: { book: Book }) {
+function About({ book, suggest }: { book: Book; suggest?: (lead?: string) => ReactNode }) {
   const series = book.series && book.series_index ? `${book.series}, book ${book.series_index}` : book.series;
   const facts = [
     ["Series", series],
@@ -248,10 +254,15 @@ function About({ book }: { book: Book }) {
     ["ISBN", book.isbn],
   ].filter(([, value]) => value);
   if (!book.description && facts.length === 0) {
-    return <p className="mb-10 text-soft">Nothing has been written down about this book yet.</p>;
+    return suggest ? (
+      suggest(nothingKnown)
+    ) : (
+      <p className="mb-10 text-soft">{nothingKnown}</p>
+    );
   }
   return (
-    <div className="mb-10">
+    <>
+    <div className={suggest ? "mb-6" : "mb-10"}>
       {book.description && (
         <p className="max-w-[62ch] whitespace-pre-line text-[1.06rem] leading-relaxed">{book.description}</p>
       )}
@@ -266,8 +277,13 @@ function About({ book }: { book: Book }) {
         </dl>
       )}
     </div>
+    {suggest?.()}
+    </>
   );
 }
+
+/** What the page says of a book with no description and no details. */
+const nothingKnown = "Nothing has been written down about this book yet.";
 
 /**
  * What to do with the files the library only keeps. A Pages document
@@ -288,9 +304,20 @@ function KeptNote({ formats }: { formats: string[] }) {
 /**
  * The list of a book's files, each of which can be downloaded. While
  * the book is being edited, files can also be removed, converted and
- * added.
+ * added. A book that has no EPUB, and files one can be made from, says
+ * so in a last row that offers to make one: epub says how.
  */
-function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onChanged: (book?: Book) => void }) {
+function Files({
+  book,
+  editing,
+  epub = "",
+  onChanged,
+}: {
+  book: Book;
+  editing: boolean;
+  epub?: Gaps["epub"];
+  onChanged: (book?: Book) => void;
+}) {
   const system = useSystem();
   const { notify, track, attempt } = useNotices();
   const builtIn = (target: string) =>
@@ -323,6 +350,30 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
         },
       });
     });
+  // How the missing EPUB is made: by the language model once converting has found the pages to be scans.
+  const how = epub && scanned ? "restore" : epub;
+  const [making, setMaking] = useState(false);
+  const make = () =>
+    attempt(async () => {
+      setMaking(true);
+      const job = await api.convert(book.id, "epub");
+      track(job, {
+        done: "Made an EPUB",
+        onDone: async (finished) => {
+          setScanned(finished.status === "failed" && finished.error.includes("look like scans"));
+          onChanged();
+          if (finished.status !== "done" || book.formats.some((file) => file.format === "azw3")) {
+            setMaking(false);
+            return;
+          }
+          // The Kindle wants an AZW3, so one is made from the new EPUB.
+          await attempt(async () =>
+            track(await api.convert(book.id, "azw3"), { done: "Made an AZW3 for the Kindle", onDone: () => onChanged() }),
+          );
+          setMaking(false);
+        },
+      });
+    }).then((started) => started || setMaking(false));
   const remove = (format: string) =>
     attempt(async () => {
       onChanged(await api.deleteFormat(book.id, format));
@@ -357,6 +408,22 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
             )}
           </li>
         ))}
+        {!editing && how && (
+          <li className="flex flex-wrap items-center gap-x-5 gap-y-1 py-3">
+            <span className="w-14 font-semibold text-soft">EPUB</span>
+            <span className="min-w-0 flex-1 text-soft">{making ? "Being made…" : "None yet."}</span>
+            {how === "convert" && !making && (
+              <button type="button" onClick={make} className="rounded-sm underline underline-offset-4 hover:text-ribbon-deep">
+                Make one
+              </button>
+            )}
+            {how === "restore" && (
+              <Link to={`/books/${book.id}/restore`} className="underline underline-offset-4 hover:text-ribbon-deep">
+                Make one with Claude…
+              </Link>
+            )}
+          </li>
+        )}
       </ul>
       {kept.length > 0 && <KeptNote formats={kept.map((file) => file.format)} />}
       {editing && (
@@ -434,9 +501,20 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
  * book that has files opens for reading from its cover, which says so
  * under the pointer, on keyboard focus and always on touch screens.
  * Changing the cover and deleting the book wait for the book to be
- * edited.
+ * edited, except that a book whose cover is missing or too small to
+ * tell says so under it with a link that finds one: gap says which.
  */
-function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; onChanged: (book?: Book) => void }) {
+function Sidebar({
+  book,
+  editing,
+  gap = "",
+  onChanged,
+}: {
+  book: Book;
+  editing: boolean;
+  gap?: Gaps["cover"];
+  onChanged: (book?: Book) => void;
+}) {
   const system = useSystem();
   const { notify, track, attempt } = useNotices();
   const admin = useAdmin();
@@ -445,6 +523,25 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
   const handy = book.formats.find((file) => file.format === "epub") ?? book.formats[0];
   const [confirming, setConfirming] = useState(false);
   const [finding, setFinding] = useState(false);
+  // The cover the book had when the search for another was opened, for taking the change back.
+  const previous = useRef<Promise<Blob | undefined>>(Promise.resolve(undefined));
+  const find = () => {
+    previous.current = book.cover
+      ? fetch(coverUrl(book))
+          .then((response) => (response.ok ? response.blob() : undefined))
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+    setFinding(true);
+  };
+  const putBack = (had: boolean) => () =>
+    attempt(async () => {
+      const image = await previous.current;
+      if (had && !image) {
+        throw new Error("the cover the book had could not be put back");
+      }
+      onChanged(image ? await api.setCover(book.id, image) : await api.removeCover(book.id));
+      notify(had ? "The cover is as it was" : "Cover removed");
+    });
   const connected = device.data?.connected ?? false;
   const openable = usable(book, system);
 
@@ -486,6 +583,17 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
       ) : (
         <Cover book={book} />
       )}
+      {!editing && gap && (
+        <p className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={find}
+            className="rounded-sm text-[0.93rem] text-soft underline underline-offset-4 hover:text-ink"
+          >
+            {gap === "missing" ? "Find a cover" : "Find a better cover"}
+          </button>
+        </p>
+      )}
       <div className="mt-6 flex flex-col gap-2.5">
         {admin && (
           <Button variant="primary" onClick={send} disabled={!connected || !openable}>
@@ -512,7 +620,7 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
         )}
         {editing && (
           <>
-            <Button onClick={() => setFinding(true)}>Find cover online</Button>
+            <Button onClick={find}>Find cover online</Button>
             <label className={`${buttonClass()} cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ribbon`}>
               Upload cover
               <input
@@ -539,11 +647,12 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
       {finding && (
         <CoverFinder
           book={book}
+          brief={!editing}
           onClose={() => setFinding(false)}
           onChosen={(next) => {
             setFinding(false);
             onChanged(next);
-            notify("Cover changed");
+            notify("Cover changed", "success", putBack(Boolean(book.cover)));
           }}
         />
       )}
@@ -616,6 +725,10 @@ function FiledUnder({ tags }: { tags: string[] }) {
 export function BookPage({ id, editing }: { id: number; editing: boolean }) {
   const admin = useAdmin();
   const book = useLoad(() => api.book(id), [id]);
+  // What the book is missing is offered to whoever can fill it, and only while the book is being looked at.
+  const offered = admin && !editing && Boolean(book.data);
+  const gaps = useLoad(offered ? () => api.gaps(id) : noGaps, [id, offered, book.data?.updated_at, book.data?.formats.length]);
+  const missing = offered ? gaps.data : undefined;
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const changed = (next?: Book) => (next ? book.set(next) : book.reload());
@@ -684,16 +797,31 @@ export function BookPage({ id, editing }: { id: number; editing: boolean }) {
         )}
       </header>
       <div className="grid gap-x-12 gap-y-10 md:grid-cols-[15rem_minmax(0,1fr)]">
-        <Sidebar book={book.data} editing={editing} onChanged={changed} />
+        <Sidebar book={book.data} editing={editing} gap={missing?.cover} onChanged={changed} />
         <div className="min-w-0">
           {editing ? (
             <Section title="Details">
               <DetailsForm book={book.data} onSaved={saved} onDirty={setDirty} />
             </Section>
           ) : (
-            <About book={book.data} />
+            <About
+              book={book.data}
+              suggest={
+                missing?.details
+                  ? (lead) => (
+                      <SuggestDetails
+                        book={book.data!}
+                        outlook={missing.suggest}
+                        lead={lead}
+                        onChanged={changed}
+                        onKeySaved={gaps.reload}
+                      />
+                    )
+                  : undefined
+              }
+            />
           )}
-          <Files book={book.data} editing={editing} onChanged={changed} />
+          <Files book={book.data} editing={editing} epub={missing?.epub} onChanged={changed} />
         </div>
       </div>
       <Confirm

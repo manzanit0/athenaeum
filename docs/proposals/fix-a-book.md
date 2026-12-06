@@ -1,6 +1,6 @@
 # Fixing a book: user journeys
 
-Proposal, not built.
+Built, except for the two parts listed under [What is not built yet](#what-is-not-built-yet).
 
 ## Summary
 
@@ -216,14 +216,18 @@ What can go wrong:
 - **Claude ends after the sample**: only those pages are paid for, and nothing is added.
 - **A format nothing here reads**, such as MOBI without calibre: the row says so and offers nothing.
 
-## How it would be built
+## How it is built
 
-- **Checks** are one function from a book and its files to its gaps, in a new `internal/fix` package. `GET /api/books/{id}` carries the result for admins. Nothing is stored and no list is kept.
+- **Checks** are functions from a book and its files to its gaps, in `internal/fix`. `GET /api/books/{id}/gaps` gives the result to admins, with what suggesting details would cost. Nothing is stored and no list is kept.
 - **Cover** reuses `internal/covers` and the `CoverFinder` dialog, with the fields folded and the first result chosen.
-- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_detail`. The last takes a field, a value and a source; code validates it and holds it with the job until saved or discarded. Routes: `POST /api/books/{id}/details/suggest` and `POST /api/books/{id}/details/accept`.
-- **EPUB** is today's convert and restore; restore learns to add an AZW3.
-- **Undo** keeps the replaced cover, details or EPUB under the library's details folder for 30 days, keyed by job: `POST /api/jobs/{id}/undo`.
-- **Order of work**: the checks and the cover link first, since they need no model; then the EPUB row; then details.
+- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_details`. Every suggestion names its source, a page that was shown or a catalogue record, and code checks it against that source. `POST /api/books/{id}/details/suggest` starts the job, which ends with the suggestions; saving them is an ordinary `PATCH /api/books/{id}`. Catalogues (Open Library, Google Books) are in `internal/catalogue`. Pages are read from a PDF only; other formats go by the catalogues.
+- **EPUB** is today's convert and restore. "Make one" converts to EPUB and then to AZW3; restore adds an AZW3 too.
+- **Undo** is the "Undo" in the notice after a cover or details change. It puts back what the page had before the change.
+
+## What is not built yet
+
+- **"Put back" in Activity for 30 days.** Undo lasts as long as its notice, about twelve seconds. After that the change is taken back by hand.
+- **"Make it again with Claude…"** for an EPUB that came out badly. Nothing judges a conversion yet; "Restore…" on the edit page does the same by hand.
 
 ## Decisions to take
 

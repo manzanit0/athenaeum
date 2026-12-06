@@ -1,0 +1,109 @@
+package restore_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/manzanit0/athenaeum/internal/catalogue/cataloguetest"
+	"github.com/manzanit0/athenaeum/internal/meta"
+	"github.com/manzanit0/athenaeum/internal/restore"
+	"github.com/manzanit0/athenaeum/internal/restore/restoretest"
+)
+
+// byField returns the suggestions by the detail they are for.
+func byField(s *restore.Suggestions) map[string]restore.Suggestion {
+	out := map[string]restore.Suggestion{}
+	for _, suggestion := range s.Suggestions {
+		out[suggestion.Field] = suggestion
+	}
+	return out
+}
+
+func TestDetailPagesAreTheFirstAndTheLast(t *testing.T) {
+	if got := restore.DetailPages(5); len(got) != 5 {
+		t.Errorf("a book of 5 pages shows %v, want all of them", got)
+	}
+	got := restore.DetailPages(40)
+	if len(got) != 12 || got[0] != 1 || got[7] != 8 || got[8] != 37 || got[11] != 40 {
+		t.Errorf("a book of 40 pages shows %v, want the first 8 and the last 4", got)
+	}
+}
+
+func TestSuggestDetailsReadsTheBookAndFillsWhatIsEmpty(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Source: scanned(t, 12), Model: &restoretest.Model{Name: restore.DefaultModel, Tokens: 1000},
+		Metadata:     meta.Metadata{Title: "lead_line_carrow_1974", Language: "en"},
+		ReplaceTitle: true, Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	if got.Pages != 1 || len(got.Found) != 1 || got.Cost <= 0 {
+		t.Errorf("read %d pages, found it in %v and cost %v", got.Pages, got.Found, got.Cost)
+	}
+	if title := fields[restore.FieldTitle]; title.Value != "The Lead Line" || title.Replaces != "lead_line_carrow_1974" {
+		t.Errorf("title = %+v, want the title of the record in place of the file name", title)
+	}
+	if isbn := fields[restore.FieldISBN]; isbn.Value != restoretest.ISBN || isbn.Source != "Copyright page, page 1" {
+		t.Errorf("isbn = %+v, want the one read from the page", isbn)
+	}
+	if publisher := fields[restore.FieldPublisher]; publisher.Value != "Pendeen Press" || publisher.Source != "Open Library, by ISBN" {
+		t.Errorf("publisher = %+v", publisher)
+	}
+	if _, ok := fields[restore.FieldLanguage]; ok {
+		t.Error("a language was suggested although the book has one")
+	}
+	if _, ok := fields["series"]; ok {
+		t.Error("a detail nobody asked for was kept")
+	}
+	if len(got.Suggestions) != 6 || got.Suggestions[0].Field != restore.FieldTitle {
+		t.Errorf("suggestions = %+v, want six with the title first", got.Suggestions)
+	}
+}
+
+func TestSuggestDetailsWithoutPagesTakesNoEditionFromATitleMatch(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model:     &restoretest.Model{Tokens: 1000},
+		Metadata:  meta.Metadata{Title: "The Lead Line"},
+		Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := byField(got)
+	for _, field := range []string{restore.FieldPublisher, restore.FieldPublished, restore.FieldISBN, restore.FieldTitle} {
+		if s, ok := fields[field]; ok {
+			t.Errorf("%s = %+v was suggested from a record found by title", field, s)
+		}
+	}
+	if authors := fields[restore.FieldAuthors]; authors.Value != "Hugh Carrow" || !strings.Contains(authors.Source, "by title and author") {
+		t.Errorf("authors = %+v", authors)
+	}
+	if fields[restore.FieldDescription].Value == "" {
+		t.Error("the description of the record was not suggested")
+	}
+}
+
+func TestSuggestDetailsFindsNothing(t *testing.T) {
+	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Metadata: meta.Metadata{Title: "Nothing"}, Catalogue: cataloguetest.Catalogue(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Suggestions) != 0 || len(got.Found) != 0 {
+		t.Errorf("got %+v, want nothing", got)
+	}
+}
+
+func TestSuggestDetailsStopsAtItsLimit(t *testing.T) {
+	_, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
+		Source: scanned(t, 12), Model: &restoretest.Model{Name: restore.DefaultModel, Tokens: 100_000},
+		Metadata: meta.Metadata{Title: "Soundings"}, Catalogue: cataloguetest.Catalogue(), Limit: 0.5,
+	})
+	if err == nil || !strings.Contains(err.Error(), "more than the $0.50") {
+		t.Fatalf("err = %v, want the search stopped for its cost", err)
+	}
+}

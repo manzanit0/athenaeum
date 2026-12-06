@@ -260,7 +260,7 @@ func (s *Server) model(ctx context.Context) (restore.Model, error) {
 }
 
 // restore restores the PDF of the book with the given ID into an EPUB
-// and adds it to the library. It is stopped once it has cost limit
+// and adds it to the library, with an AZW3 made from it. It is stopped once it has cost limit
 // dollars.
 func (s *Server) restore(ctx context.Context, id int64, limit float64, report func(any)) (*restoration, error) {
 	book, err := s.Store.Book(id)
@@ -295,6 +295,15 @@ func (s *Server) restore(ctx context.Context, id int64, limit float64, report fu
 	book, err = s.Library.AddFormatFile(id, "epub", out.Name())
 	if err != nil {
 		return nil, err
+	}
+	// The Kindle reads AZW3, so one is made from the new EPUB. The EPUB
+	// is what was asked for: failing to make the other is a warning.
+	if s.Tools.Supports("epub", "azw3") {
+		if made, err := s.convert(ctx, id, "epub", "azw3"); err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("No AZW3 was made from the EPUB: %v.", err))
+		} else {
+			book = made.Book
+		}
 	}
 	return &restoration{Book: book, Report: result}, nil
 }

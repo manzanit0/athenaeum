@@ -23,15 +23,21 @@ function failures(failed: CoverFailure[]): string {
  * again, and lists what was found beside the cover the book has now, so
  * that they can be compared. Nothing changes until one is chosen.
  *
+ * Opened to fill a gap, it is brief: it shows the few closest covers
+ * with the first already chosen, so that one press takes it, and keeps
+ * the search terms and the upload behind "None of these?".
+ *
  * It has to be rendered only while it is open: it opens when it appears
  * and starts afresh each time.
  */
 export function CoverFinder({
   book,
+  brief = false,
   onClose,
   onChosen,
 }: {
   book: Book;
+  brief?: boolean;
   onClose: () => void;
   onChosen: (book: Book) => void;
 }) {
@@ -43,6 +49,8 @@ export function CoverFinder({
   const [picked, setPicked] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
+  // Whether the search terms and the upload show: always, unless the dialog is brief.
+  const [unfolded, setUnfolded] = useState(!brief);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -58,7 +66,17 @@ export function CoverFinder({
     setProblem("");
     api
       .findCovers(book.id, query)
-      .then((found) => current && setSearch({ state: "done", found }))
+      .then((found) => {
+        if (!current) {
+          return;
+        }
+        setSearch({ state: "done", found });
+        if (brief) {
+          // The closest is chosen already; with nothing to choose from, the way to search differently opens.
+          setPicked(found.candidates[0]?.id ?? "");
+          setUnfolded((open) => open || found.candidates.length === 0);
+        }
+      })
       .catch((reason) => current && setSearch({ state: "failed", message: messageOf(reason) }));
     return () => {
       current = false;
@@ -68,6 +86,20 @@ export function CoverFinder({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setQuery({ ...form });
+  };
+
+  const upload = async (file?: File) => {
+    if (!file) {
+      return;
+    }
+    setSaving(true);
+    setProblem("");
+    try {
+      onChosen(await api.setCover(book.id, file));
+    } catch (reason) {
+      setProblem(messageOf(reason));
+      setSaving(false);
+    }
   };
 
   const choose = async () => {
@@ -82,7 +114,9 @@ export function CoverFinder({
     }
   };
 
-  const found = search.state === "done" ? search.found : undefined;
+  const all = search.state === "done" ? search.found : undefined;
+  // A brief dialog shows what fits without scrolling, until it is unfolded.
+  const found = all && { ...all, candidates: unfolded ? all.candidates : all.candidates.slice(0, briefCandidates) };
   const searchable = form.title.trim() !== "" || form.isbn.trim() !== "";
 
   return (
@@ -95,19 +129,25 @@ export function CoverFinder({
     >
       <div className="border-b border-rule px-6 pb-5 pt-6">
         <h2 id={titleId} className="font-display text-[1.35rem] font-medium">
-          Find a cover
+          {brief ? `A cover for “${book.title}”` : "Find a cover"}
         </h2>
-        <form onSubmit={submit} className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
-          <Field label="Title" className="col-span-2 sm:col-span-1" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-          <Field label="Author" value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} />
-          <Field label="ISBN" value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} />
-          <Button type="submit" variant="primary" className="col-span-2 sm:col-span-1 sm:self-end" disabled={!searchable || search.state === "searching"}>
-            Search
-          </Button>
-        </form>
-        <p className="mt-2 text-[0.87rem] text-soft">
-          Searching sends these terms to Open Library and Google Books. An ISBN finds the exact edition.
-        </p>
+        {unfolded ? (
+          <>
+            <form onSubmit={submit} className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+              <Field label="Title" className="col-span-2 sm:col-span-1" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+              <Field label="Author" value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} />
+              <Field label="ISBN" value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} />
+              <Button type="submit" variant={brief ? "secondary" : "primary"} className="col-span-2 sm:col-span-1 sm:self-end" disabled={!searchable || search.state === "searching"}>
+                Search
+              </Button>
+            </form>
+            <p className="mt-2 text-[0.87rem] text-soft">
+              Searching sends these terms to Open Library and Google Books. An ISBN finds the exact edition.
+            </p>
+          </>
+        ) : (
+          <p className="mt-1 text-soft">Found on Open Library and Google Books. The closest is first.</p>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5" aria-live="polite" aria-busy={search.state === "searching"}>
@@ -136,7 +176,26 @@ export function CoverFinder({
             <Problem>{problem}</Problem>
           </div>
         )}
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {brief && !unfolded && (
+            <Button variant="quiet" className="mr-auto" onClick={() => setUnfolded(true)}>
+              None of these?
+            </Button>
+          )}
+          {brief && unfolded && (
+            <label className="mr-auto cursor-pointer rounded-sm font-medium underline underline-offset-4 hover:text-ribbon-deep focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ribbon">
+              Upload an image instead
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                className="sr-only"
+                onChange={(event) => {
+                  upload(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          )}
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={choose} disabled={picked === "" || saving}>
             {saving ? "Saving…" : "Use this cover"}
@@ -146,6 +205,9 @@ export function CoverFinder({
     </dialog>
   );
 }
+
+/** How many covers a brief dialog shows: what fits in a row. */
+const briefCandidates = 4;
 
 /** What stands in for the covers while they are being searched for. */
 function Searching() {
