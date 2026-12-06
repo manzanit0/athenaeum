@@ -59,7 +59,7 @@ func ink(img image.Image, r image.Rectangle) float64 {
 
 // TestTitleCover checks the cover drawn for a book that has none.
 func TestTitleCover(t *testing.T) {
-	data := titleCover("Firme en la  brecha\n", []string{"Thomas J. Olmsted"})
+	data := TitleCover("Firme en la  brecha\n", []string{"Thomas J. Olmsted"})
 	img := decode(t, "the cover", data)
 	if size := img.Bounds().Size(); size.X != coverWidth || size.Y != coverHeight {
 		t.Fatalf("the cover is %v, want %d by %d", size, coverWidth, coverHeight)
@@ -72,18 +72,18 @@ func TestTitleCover(t *testing.T) {
 	if got := ink(img, image.Rect(inside, inside, coverMargin-2, coverHeight-inside)); got != 0 {
 		t.Errorf("%.1f%% of the margin is ink, want the text kept out of it", 100*got)
 	}
-	if !bytes.Equal(data, titleCover("Firme en la brecha", []string{"Thomas J. Olmsted"})) {
+	if !bytes.Equal(data, TitleCover("Firme en la brecha", []string{"Thomas J. Olmsted"})) {
 		t.Error("white space in the title changes the cover")
 	}
-	if bytes.Equal(data, titleCover("Firme en la brecha", nil)) {
+	if bytes.Equal(data, TitleCover("Firme en la brecha", nil)) {
 		t.Error("the authors are not on the cover")
 	}
 	for _, title := range []string{"", "   ", "東京物語"} {
-		if titleCover(title, []string{"An Author"}) != nil {
+		if TitleCover(title, []string{"An Author"}) != nil {
 			t.Errorf("a cover was drawn for the title %q, which cannot be written", title)
 		}
 	}
-	if titleCover("Tides", []string{"東京"}) == nil {
+	if TitleCover("Tides", []string{"東京"}) == nil {
 		t.Error("no cover was drawn for a book whose authors cannot be written")
 	}
 }
@@ -134,7 +134,7 @@ func TestGeneratedCover(t *testing.T) {
 		t.Fatalf("book has %d content images, %d resources, cover %d and thumbnail %d, want 1, 3, 1 and 2",
 			report.Images, len(book.Resources), book.Cover, book.Thumbnail)
 	}
-	if !bytes.Equal(book.Resources[book.Cover], titleCover("The Tidewater Almanac", []string{"Ines Marlow"})) {
+	if !bytes.Equal(book.Resources[book.Cover], TitleCover("The Tidewater Almanac", []string{"Ines Marlow"})) {
 		t.Error("the cover is not the one drawn from the title and the author of the EPUB")
 	}
 	thumb := decode(t, "the thumbnail", book.Resources[book.Thumbnail])
@@ -150,7 +150,7 @@ func TestGeneratedCover(t *testing.T) {
 	if _, err := Convert(ctx, coverless(t), out, opts); err != nil {
 		t.Fatal(err)
 	}
-	want := titleCover("Tides, Revised", []string{"I. Marlow", "A. Editor"})
+	want := TitleCover("Tides, Revised", []string{"I. Marlow", "A. Editor"})
 	if _, read := meta.Read(out, "book.azw3"); read == nil || !bytes.Equal(read.Data, want) {
 		t.Error("the cover of the file is not the one drawn from the details given in the options")
 	}

@@ -32,7 +32,7 @@ func openForTest(dir string) (*Server, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st, nil)
+	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st)
 	if err != nil {
 		st.Close()
 		return nil, nil, err

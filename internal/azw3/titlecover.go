@@ -198,11 +198,11 @@ func frame(dst draw.Image) {
 	draw.Draw(dst, outer.Inset(frameWidth), image.White, image.Point{}, draw.Src)
 }
 
-// titleCover returns a cover made of the title and the authors of a
+// TitleCover returns a cover made of the title and the authors of a
 // book, as a JPEG, for books that come without one. It returns nil when
 // the title cannot be written, which is the case for titles in scripts
 // the built in font does not have.
-func titleCover(title string, authors []string) []byte {
+func TitleCover(title string, authors []string) []byte {
 	bold, regular := coverFonts()
 	if bold == nil || regular == nil {
 		return nil

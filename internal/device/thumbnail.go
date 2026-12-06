@@ -85,10 +85,12 @@ func safeID(id string) bool {
 // PutThumbnail makes the Kindle show the cover of the book it was sent
 // as rel, a path returned by Put, so it does not list the book as
 // having "No image available". The identifier to name it by is read from
-// the book's file on the Kindle, and the picture is the cover that file
-// holds, falling back to the image at fallback when it holds none. Books
-// that declare no identifier need no thumbnail and give ErrNoThumbnail.
-func (k *Kindle) PutThumbnail(rel, fallback string) error {
+// the book's file on the Kindle. The picture is cover, the one the
+// library has for the book; without one, the cover the file itself
+// holds; and failing both, generated, a cover made for the book. Books
+// that declare no identifier need no thumbnail and give ErrNoThumbnail,
+// as do books left without any picture.
+func (k *Kindle) PutThumbnail(rel string, cover, generated []byte) error {
 	if !validPath(rel) {
 		return ErrInvalidPath
 	}
@@ -105,12 +107,13 @@ func (k *Kindle) PutThumbnail(rel, fallback string) error {
 	if kind == "" {
 		kind = "PDOC"
 	}
-	var cover []byte
-	if _, c := meta.Read(file, path.Base(rel)); c != nil {
-		cover = c.Data
+	if len(cover) == 0 {
+		if _, c := meta.Read(file, path.Base(rel)); c != nil {
+			cover = c.Data
+		}
 	}
-	if len(cover) == 0 && fallback != "" {
-		cover, _ = os.ReadFile(fallback)
+	if len(cover) == 0 {
+		cover = generated
 	}
 	if len(cover) == 0 {
 		return ErrNoThumbnail

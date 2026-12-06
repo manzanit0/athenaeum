@@ -35,7 +35,7 @@ func newSite(t *testing.T, cloud *megatest.Service) *site {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st, nil)
+	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st)
 	if err != nil {
 		t.Fatal(err)
 	}

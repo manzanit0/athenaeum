@@ -38,10 +38,6 @@ const maxNameRunes = 80
 // cover of every book, named after the identifier of the book.
 const metaDir = "_athenaeum"
 
-// CoverExtractor extracts a cover from the ebook at path using an external
-// tool, returning nil when it cannot.
-type CoverExtractor func(ctx context.Context, path string) *meta.Cover
-
 // Library stores books under a root folder, one folder per author, with
 // the files of a book side by side in the folder of its first author.
 type Library struct {
@@ -51,21 +47,18 @@ type Library struct {
 	tmp string
 	// store is the database index.
 	store *store.Store
-	// extractCover is an optional fallback for formats without a native
-	// cover parser.
-	extractCover CoverExtractor
 	// mu serialises changes to the files on disk.
 	mu sync.Mutex
 }
 
 // New creates a library rooted at root that uses tmp for scratch files.
-func New(root, tmp string, st *store.Store, extractCover CoverExtractor) (*Library, error) {
+func New(root, tmp string, st *store.Store) (*Library, error) {
 	for _, dir := range []string{root, tmp} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
 	}
-	return &Library{root: root, tmp: tmp, store: st, extractCover: extractCover}, nil
+	return &Library{root: root, tmp: tmp, store: st}, nil
 }
 
 // Root returns the folder holding the author folders.
@@ -109,10 +102,10 @@ func (l *Library) Import(ctx context.Context, name string, r io.Reader) (*store.
 		return nil, err
 	}
 	defer os.Remove(tmp)
+	// The cover is the one the file holds, or none: a book without one is
+	// shown by its title, and gets a cover made of its title and authors
+	// when it goes to the Kindle.
 	m, cover := meta.Read(tmp, name)
-	if cover == nil && l.extractCover != nil {
-		cover = l.extractCover(ctx, tmp)
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b := &store.Book{UUID: newUUID(), Metadata: m}

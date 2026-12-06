@@ -273,7 +273,7 @@ func (c *converter) cover(path string, declared *meta.Cover) {
 	if c.book.Cover >= 0 {
 		return
 	}
-	if data := titleCover(c.book.Title, c.book.Authors); data != nil {
+	if data := TitleCover(c.book.Title, c.book.Authors); data != nil {
 		c.setCover(data)
 	}
 }
