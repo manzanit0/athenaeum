@@ -4,15 +4,14 @@ Proposal, not built.
 
 ## Summary
 
-Athenaeum gains one place where a book that is not right is put right: a Fix page per book, which says what is wrong with the cover, the details and the files, and repairs each on its own or all at once.
+A book that is missing its cover, its details or an EPUB says so on its own page, in the place where the missing thing would be, with one quiet link that fills it.
 
-- **Three repairs.** A cover that is missing or no good is replaced from the internet. Missing details are suggested by Claude, which reads the opening pages and looks the book up. A book with no EPUB or AZW3 is converted, by the built-in converter when it can and by Claude when it cannot.
-- **Athenaeum notices, out of the way.** Books that need fixing are listed on a page of their own, "Needs fixing", in the bar across the top. The shelves and the pages of books show nothing of it. Nothing is checked by a model until someone asks.
-- **One button on every book.** "Fix book" stands beside "Edit book", whether or not anything is wrong.
-- **One rule about what changes.** What is empty is filled in. Whatever would replace something a book already has is shown first and waits for a yes.
-- **Everything can be put back.** A fix keeps what it replaced for 30 days.
-- **Restore is folded in.** Today's "Restore…" becomes the Files step of the Fix page, and learns to make an AZW3 as well.
-- **Six journeys are new**: finding what needs fixing, fixing a cover, filling in details, converting, fixing everything at once, and fixing several books.
+- **The gap is the prompt.** Under a title-on-cloth cover: "Find a cover". Beside "Nothing has been written down about this book yet": "Suggest details with Claude". As the last row of Files: "EPUB: none yet. Make one".
+- **Nothing anywhere else.** No list of books to fix, no mark on the shelves, no new section, no new page, no button on books that are complete. A book with nothing missing looks as it does today.
+- **One action per gap.** Each link opens one small step with one main button. Everything rarer is one level down, or in "Edit book" where it already is.
+- **Empty is filled, replacements are shown.** Suggested details fill what is empty; the one case that replaces something, a title that is a file name, shows what it replaces.
+- **Easy to ignore, easy to take back.** A link costs nothing to leave alone. Every change says "Undo".
+- **Four journeys**: the book page, the cover, the details, the EPUB. Fixing several books, and a list of them, are left for later.
 
 The pictures are mock-ups made by editing the running pages with a sample library, so type, spacing and colour are the application's own. Names, numbers and costs in them are made up.
 
@@ -28,7 +27,7 @@ The three repairs exist in part, in three places, and nothing says a book needs 
 
 ## What comparable apps do
 
-Twelve library and media managers were read for how a person notices an item that is wrong, where the fix lives, and what changes without asking. Findings are from each project's own documentation or source, read on 6 December 2026.
+Twelve library and media managers were read for how a person notices an item that is wrong, where the fix lives, and what changes without asking. This was the first round of reading; the design keeps what it found about changing things, and no longer follows it on lists and fixing several at once. Findings are from each project's own documentation or source, read on 6 December 2026.
 
 | App | Noticing | Where the fix lives | Applied or reviewed | Empty only, or overwrite | Undo |
 | --- | --- | --- | --- | --- | --- |
@@ -58,219 +57,173 @@ Twelve library and media managers were read for how a person notices an item tha
 - **Say where a suggestion came from.** beets shows a similarity figure, Grimmory a match score and the provider of each value.
 - **Keep the model to what already exists.** Paperless-ngx assigns only existing tags, correspondents and types unless told otherwise. No ebook app read does this yet.
 
-### Guidance outside the apps
+### What minimal products do with a suggestion on one item
 
-- **Recovering from a wrong answer must be easy.** Microsoft's [Guidelines for Human-AI Interaction](https://www.microsoft.com/en-us/haxtoolkit/library/), guideline 9: "Make it easy to edit, refine, or recover when the AI system is wrong."
-- **Sources belong in the explanation.** Google's [People + AI Guidebook](https://pair.withgoogle.com/chapter/explainability-trust/) asks for where the data came from to be part of the explanation, and for confidence to be shown so that people know how far to trust a result.
-- **A short list of tasks, with few states.** GOV.UK's [task list](https://design-system.service.gov.uk/components/task-list/) lets people do tasks in any order, uses as few statuses as possible and keeps "Completed" plain so the rest stands out. It also says to use the pattern only where it is needed, which argues for three sections and not ten.
+A second round of reading asked a narrower question: how do products known for staying out of the way offer an optional repair on a single item's page? Read on 6 December 2026. Plex's support site refused automated reads, Material 3's site and Google's People + AI Guidebook could not be read without a browser, and neither is relied on.
+
+| Source | What it says or does |
+| --- | --- |
+| [NN/g, progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) | Show the few options most people need; put the rare ones behind one clearly labelled control. Two levels work; three confuse. |
+| [NN/g, empty states](https://www.nngroup.com/articles/empty-state-interface-design/) | An empty area should say what is missing and give a direct way to fill it: an action, not an instruction. |
+| [Apple HIG, buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) | The prominent style is for the most likely action; one or two prominent buttons in a view at most. |
+| [Apple HIG, pull-down buttons](https://developer.apple.com/design/human-interface-guidelines/pull-down-buttons) | Do not hide the main action in a menu; a "more" menu saves room and costs discoverability. |
+| [Apple HIG, machine learning](https://developer.apple.com/design/human-interface-guidelines/machine-learning) | Offer few options, fitting without scrolling, the likeliest first and preselected. Below a confidence threshold, do not suggest. Say what a suggestion is based on. Make corrections immediate. |
+| [GOV.UK, button](https://design-system.service.gov.uk/components/button/) | Avoid several main buttons on a page; simplify before adding secondary ones; a link can sit beside a button. |
+| [Android, buttons](https://developer.android.com/develop/ui/compose/components/button) | A filled button is for the main action, ideally one per page; text buttons are for low-emphasis actions. |
+| [Laws of UX, Hick's law](https://lawsofux.com/hicks-law/) | Deciding takes longer the more choices there are: reduce them, mark a recommended one, split into steps. |
+| [Microsoft HAX guidelines](https://www.microsoft.com/en-us/haxtoolkit/library/) | G3 time services to context; G4 show what is relevant; G7 easy to invoke; G8 easy to dismiss or ignore; G9 easy to correct; G10 narrow the service when in doubt; G11 say why. |
+| [Notion, covers](https://www.notion.com/help/customize-and-style-your-content) | A page without a cover shows nothing at rest; "Add cover" appears at the top of the page, and "Change cover" on a cover that is there. |
+| [Linear, Triage Intelligence](https://linear.app/docs/triage-intelligence) | Suggestions for one issue sit in one place under its title, each accepted or declined, with the reasoning a hover away. |
+| [GitHub, suggested topics](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/classifying-your-repository-with-topics) | Suggestions sit under the field they would fill, each with an accept and a decline. |
+| [GitHub, suggested changes](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/incorporating-feedback-in-your-pull-request) | A suggestion has an accept and no decline: leaving it alone is the dismissal. |
+| [Google Docs, Gemini](https://support.google.com/docs/answer/13447609) | One entry point; results appear in place, accepted one by one or all at once. |
+| [Apple Music, artwork](https://support.apple.com/guide/music/add-artwork-mus1c6803257/mac) | Artwork is added on the item itself, by dropping an image where the artwork goes. |
+| [Raindrop.io](https://help.raindrop.io/bookmarks) | No prompt at all; a single "Refresh preview" re-fetches title and thumbnail. |
+
+### What follows from it
+
+- **The gap is the place.** A prompt belongs where the missing thing would be, and exists only while it is missing (NN/g empty states; HAX G3, G4; Notion).
+- **Repairs are links, not buttons.** The page already has its main button, "Send to Kindle". A repair is text-weight (GOV.UK; Apple; Android).
+- **One action per gap, the rest one level down.** Uploading a cover or searching differently live inside the step the first action opens (NN/g progressive disclosure; Hick's law).
+- **Candidates after a click, few, the best preselected.** Nothing is searched or shown until asked for (Apple machine learning; HAX G7).
+- **Suggestions sit in the fields they fill, accepted together.** With the source beside each (Linear; GitHub topics; Google Docs; HAX G11).
+- **A weak suggestion is not shown.** No guesses, no confidence figures (Apple machine learning; HAX G10).
+- **Dismissal is doing nothing.** A quiet link needs no close button (HAX G8; GitHub suggested changes).
+- **Corrections are immediate.** Every change offers "Undo" (Apple machine learning; HAX G9).
 
 ## Design decisions
 
-Each decision follows a pattern above or a habit Athenaeum already has.
-
-| Decision | What it means here | Precedent |
+| Decision | What it means here | Follows |
 | --- | --- | --- |
-| One Fix page per book | `/books/12/fix` has three sections: Cover, Details, Files. Each says what is wrong, what would fix it and what that costs. | GOV.UK task list; Grimmory's Metadata Center |
-| A page of its own, not a shelf or a badge | "Needs fixing" is a section in the bar across the top, beside Activity. The shelves panel, the covers and the pages of books carry no mark, count or note: browsing looks as it does today. | Kavita's Media Issues tab; Komga's Media Analysis |
-| The way in is always in the same place | "Fix book" is a button beside "Edit book" on every book, the same whether or not something is wrong. | calibre's Edit metadata menu; Audiobookshelf's Match tab |
-| Checks are free and local | What counts as wrong is decided by plain code when a book is added, edited or rescanned. No model is involved in noticing. | calibre's Quality Check |
-| Empty is filled, the rest asks | A fix writes into empty details without asking. A suggestion that replaces a value is shown beside it and waits. | Audiobookshelf, Grimmory, Paperless-ngx, calibre |
-| What you typed is yours | A detail saved from the edit form, and a cover uploaded or chosen by hand, is never offered for replacement by a fix of several books. | Komga, Kavita |
-| The cover is its own step | It is found without a model, and has its own button. | calibre, Audiobookshelf, Jellyfin |
-| A cover is used unasked only for the same ISBN | Fixing everything, or several books, uses a found cover only when the catalogue holds it for the book's ISBN. Found by title and author, it waits to be chosen. | beets' threshold; `covers` already ranks ISBN matches first |
-| Every suggestion names its source | "Title page, page 3", "Open Library, matched by ISBN". A guess is called a guess and left unticked. | Google PAIR; Grimmory, beets |
-| The model reads and judges, code writes | Claude gets narrow tools: read pages, search the catalogues, suggest a detail. It never writes to the library. ISBNs are checked, dates parsed and languages matched by code before anything is shown. | Restore's existing design |
-| No invented text | A description comes from the book's own blurb or a catalogue record. Claude does not write one. | "The words stay as written" in Restore |
-| Categories only from the library's own | A suggested category is one the library already has. | Paperless-ngx |
-| Cost first, with a ceiling | Every step with Claude shows pages to send, an estimate and the amount at which it stops, before it starts. | Restore |
-| Put back for 30 days | A fix keeps the cover, details or EPUB it replaced. Activity offers "Put back". | Zotero; calibre's `ORIGINAL_EPUB` |
-| "Fine as it is" | A book can be taken off the list without being changed, check by check or whole. | Komga's Ignore on duplicates |
-| Admins only | Readers see no Needs fixing section, no "Fix book" button and no Fix page; the routes answer `403`. | The multi-user proposal |
+| Prompts live on the book page, in the gap | Three possible links, each where the missing thing would be. None when nothing is missing. | NN/g empty states; Notion |
+| Nothing outside the book page | No list, shelf, section, badge or notice. Shelves and other pages are unchanged. | HAX G3; the first two rounds of feedback on this proposal |
+| A repair is a link | Same weight as "Download" in the Files list. No new buttons on the page. | GOV.UK; Apple; Android |
+| One action per gap | "Find a cover", "Suggest details with Claude", "Make one". Alternatives are inside the step, or in "Edit book" as today. | NN/g progressive disclosure |
+| Nothing is looked up until asked | The page does not search for covers or call Claude when it opens. | HAX G7; cost |
+| Covers: four at most, best first and chosen | One press of "Use this cover" takes the closest; pressing another cover chooses that one. | Apple machine learning; Hick's law |
+| Empty is filled, a replacement is shown | Suggestions fill empty details. A title that looks like a file name is the one thing replaced, and the row shows what it replaces. | Audiobookshelf, Grimmory, Paperless-ngx, calibre |
+| Every suggestion names its source | "Title page, page 3", "Open Library, by ISBN", in small type at the end of the row. | Apple machine learning; HAX G11 |
+| No guesses, no invented text | A detail Claude is not sure of is left out. A description comes from the book's blurb or a catalogue record. Categories are not suggested. | Apple machine learning; HAX G10 |
+| The model reads and judges, code writes | Claude gets narrow tools: read pages, search the catalogues, suggest a detail. ISBNs are checked and dates parsed by code before anything is shown. | Restore's existing design |
+| Cost before spending | The details link carries its cost. Converting with Claude opens today's Restore page, which shows pages, estimate and ceiling first. | Restore |
+| Undo | The notice after a change says "Undo". Activity keeps "Put back" for 30 days. | Apple machine learning; HAX G9; Zotero |
+| No dismissal control | A link that is not wanted is left alone. | HAX G8; GitHub suggested changes |
+| Admins only | Readers see none of the links. | The multi-user proposal |
 
-## What counts as needing fixing
+## When a book shows a link
 
-A book is listed under Needs fixing when at least one of these holds. They are few on purpose: a list of half the library is ignored.
+The checks are plain code, run when the book page is asked for. No model is involved in noticing.
 
-| About | Check | In the book's words | Repair | Uses Claude |
+| Gap | Shown when | Link | Where | Uses Claude |
 | --- | --- | --- | --- | --- |
-| Cover | There is none | No cover | Find one online, upload one | No |
-| Cover | The file is missing or is not an image | Cover cannot be opened | The same | No |
-| Cover | The shorter side is under 300 pixels | Cover too small | The same, or make one from the title | No |
-| Cover | It is wider than it is tall | Cover is not the shape of a book | The same | No |
-| Details | No author | No author | Suggest details | Yes |
-| Details | The title looks like a file name: underscores, an extension, no spaces | Title looks like a file name | Suggest details | Yes |
-| Details | Nothing is written down: no description, publisher, date, language or ISBN | Details missing | Suggest details | Yes |
-| Files | No EPUB and no AZW3 | No EPUB | Convert | Only when the built-in converter cannot |
-| Files | A file that cannot be opened | Damaged file | Convert from another file, or add a good one | No |
-| Files | The last conversion came out badly: no chapters, or many lines ending mid-sentence | Poor conversion | Convert with Claude | Yes |
+| Cover | There is none, or the file cannot be opened | Find a cover | Under the cover | No |
+| Cover | The shorter side is under 300 pixels, or it is wider than tall | Find a better cover | Under the cover | No |
+| Details | Nothing is written down, there is no author, or the title looks like a file name | Suggest details with Claude · about $0.05 | Where the description goes | Yes |
+| EPUB | No EPUB, and a file the built-in converter reads | Make one | Last row of Files | No |
+| EPUB | No EPUB, and only a scanned PDF; or the EPUB came out with no chapters | Make one with Claude… | Last row of Files | Yes |
 
-Three notes:
+A missing ISBN, series or category alone shows nothing: many good books have none. An AZW3 is not prompted for on its own; it is made with the EPUB.
 
-- **A missing ISBN, series or category alone does not list a book.** Many good books have none. They are suggested when details are being suggested anyway.
-- **"Details missing" reuses a state the book page already has**, the one that reads "Nothing has been written down about this book yet."
-- **A check that was waved away stays away** until the thing it looked at changes.
+## Journey 1: the book page
 
-## Journey 1: finding what needs fixing, and the way in
+A book says what it is missing where it is missing, and nothing else changes.
 
-Athenaeum keeps a list of the books that need fixing on a page of its own. Browsing is left as it is.
+![The page of a book with no cover, no details and only a scanned PDF: three quiet links](fix-a-book/book.png)
 
-![The Needs fixing page: five books, what is wrong with each, and a button that fixes all of them](fix-a-book/needs-fixing.png)
+*A book with all three gaps.*
 
-*Step 2: the Needs fixing page.*
+1. Under a cover that is only the title on cloth: "Find a cover".
+2. At the end of "Nothing has been written down about this book yet.": "Suggest details with Claude · about $0.05".
+3. As the last row of Files, in grey where a file would be: "EPUB. None yet." and "Make one", or "Make one with Claude…" when the pages are scans.
+4. A book that has all three shows none of this.
 
-1. The bar across the top has a section "Needs fixing", between "MEGA sync" and "Activity". It carries no count.
-2. The page lists the books with something wrong: a tick box, the book, what is wrong in a few words, and "Fix", which opens the book's Fix page.
-3. "Fix all 5…" at the top fixes every book listed. Ticking books turns it into "Fix 2 selected…" (journey 6).
-4. With nothing to fix the page says so, and says when the library was last checked.
-5. The shelves panel, the covers on a shelf and the page of a book show none of this: no row, no mark, no note.
+![The page of a complete book, unchanged](fix-a-book/book-complete.png)
 
-The way into one book's Fix page is a button, in the same place on every book.
+*A book with nothing missing: the page as it is today.*
 
-![The page of a book, with a Fix book button beside Edit book](fix-a-book/book-button.png)
-
-*"Fix book" beside "Edit book".*
-
-1. "Fix book" stands beside "Edit book" in the heading of the book, and beside "Done" in the edit view. It reads the same whether or not something is wrong.
-2. For a book with nothing wrong, the Fix page says so in each section, and still offers to look for a better cover, suggest details or convert.
-3. "Restore…" leaves the Files actions of the edit view: the Fix page does that work now.
-
-The need is also named where something goes wrong, in the edit view and nowhere else. A conversion that comes out badly says what is wrong with it and leads to the Fix page, as a failed conversion of a scanned PDF leads to Restore today.
-
-![The Files part of the edit view, where a poor conversion offers to fix the book](fix-a-book/poor-conversion.png)
-
-*A conversion that came out badly.*
+The edit view keeps what it has: "Find cover online", "Upload cover", "Convert to" and "Restore…". The links are shortcuts to the same work, offered when it is needed.
 
 What can go wrong:
 
-- **Nobody opens the page**: nothing is lost. The books stay as they are, and "Fix book" is on each of them.
-- **The list is long after the first rescan**: it sorts and searches, and "Fix all…" handles it in one go (journey 6).
-- **A book is listed that is fine**: "This book is fine as it is" on its Fix page removes it.
+- **The link is not wanted**: it is left alone. It takes one line and asks for nothing.
+- **Claude is not set up**: the details link reads "Suggest details with Claude" without a cost, and the first press asks for the API key once, as Restore does.
 
-## Journey 2: the Fix page
+## Journey 2: a cover
 
-The page lists what is wrong in three sections, and each section holds its own repair.
+One press shows a few covers with the closest chosen; a second uses it.
 
-![The Fix page of a book with no cover, missing details and only a scanned PDF](fix-a-book/fix-page.png)
+![A dialog with four covers found online, the first chosen](fix-a-book/cover.png)
 
-*The Fix page of a book with all three things wrong.*
+*Step 2: the covers found.*
 
-1. The page opens on a sentence saying how many things need fixing, and what fixing all of them would cost.
-2. Each section has a mark and a few words at its right: red for something to fix, green for "Nothing to fix". A section with nothing to fix is one line.
-3. Cover, Details and Files can be fixed in any order. "Fix all three" does them in the order that helps: details first, because an ISBN finds the right cover.
-4. At the bottom, "This book is fine as it is" takes the book off the Needs fixing page.
+1. "Find a cover" searches Open Library and Google Books for the book's ISBN, or its title and author.
+2. A dialog shows up to four covers, the closest first and already chosen, each with its source and size.
+3. "Use this cover" saves it. Pressing another cover chooses that one instead.
+4. The notice says "Cover changed." with "Undo".
+5. "None of these?" unfolds what the cover finder has today: the title, author and ISBN to search with, and an upload.
 
-## Journey 3: fixing a cover
+![The book with its new cover and a notice that offers Undo](fix-a-book/cover-chosen.png)
 
-The section shows the cover the book has beside the ones found online, and one press uses the closest.
+*Step 4: the cover in place.*
 
-![The Cover section for a book whose cover is 60 by 90 pixels](fix-a-book/cover-too-small.png)
-
-*A cover that is there but too small.*
-
-1. Opening the page searches Open Library and Google Books for the book as it is filed, as "Find cover online" does today.
-2. The section shows the cover now, and up to three found covers with their source and size. The closest is outlined.
-3. "Use this cover" saves the outlined one. Pressing another cover outlines that one.
-4. "Search again…" opens today's cover finder, where the title, author and ISBN can be changed.
-5. "Upload one" takes an image file. For a cover that is there but poor, "Make one from the title" uses the title cover the Kindle already gets, and "Keep this cover" stops the check.
+The dialog is today's cover finder with the search fields folded away and the first result chosen. It has two buttons and one link, where the previous draft of this proposal had five actions.
 
 What can go wrong:
 
-- **Nothing is found**: the section says so and offers "Search again…", "Upload one" and, with Claude set up, a pointer to Details: a book with an ISBN is far easier to find a cover for.
-- **The websites cannot be reached**: the section names which, as the cover finder does.
-- **The cover on file cannot be opened**: the shelves show the title on cloth in its place, and the section says the file is damaged.
+- **Nothing is found**: the dialog says so and opens with "None of these?" unfolded.
+- **The websites cannot be reached**: the dialog names which, as the cover finder does.
+- **The cover is small, not missing**: the link reads "Find a better cover", and the dialog shows the cover the book has first, marked "Now".
 
-## Journey 4: filling in details
+## Journey 3: the details
 
-Claude reads the pages that say what a book is, looks it up, and suggests what is missing; the person ticks what to keep.
+Claude reads the pages that say what a book is, looks it up, and the suggestions appear where the details go.
 
-![The Details section with eight suggestions, each with what the book says now and where the suggestion is from](fix-a-book/details-review.png)
+![Suggested details listed where the description goes, each ticked, with its source](fix-a-book/details.png)
 
-*Step 4: the suggestions, with where each is from.*
+*Step 3: the suggestions, in place.*
 
-1. The section lists what is filled in and what is missing, with the pages it would send and what that costs.
-2. "Suggest details" starts it. It takes under a minute and shows in Activity.
-3. Claude reads the first 8 pages and the last 4, where the title page, the copyright page and the blurb are. It searches Open Library and Google Books by the ISBN it found, or by title and author.
-4. The section then lists a row per detail: what the book says now, what is suggested, and where that came from.
-5. Suggestions for empty details are ticked. A suggestion that replaces a value is ticked only when the value is one a check faulted, such as a title that looks like a file name; it is marked either way. Guesses are never ticked.
-6. "Save 7 details" saves the ticked rows. "Change them before saving" opens the edit form with them filled in.
+1. "Suggest details with Claude · about $0.05" starts it. The line reads "Reading the book…" for under a minute; the page can be left, and Activity shows it.
+2. Claude reads the first 8 pages and the last 4, where the title page, the copyright page and the blurb are. It searches Open Library and Google Books by the ISBN it found, or by title and author.
+3. The suggestions take the place of the line: a row per detail with its value and, in small type, where it is from. All are ticked.
+4. A row that replaces something says "Instead of" and what.
+5. "Save 7 details" saves the ticked rows; the notice offers "Undo". "Discard" puts the line back.
+
+Details Claude is not sure of, and details nothing was found for, have no row.
 
 What can go wrong:
 
-- **The book and the catalogue disagree**, on the year for instance: the book's own pages win, and the row says what the catalogue has.
-- **Nothing is found for a detail**: the row says "Nothing found" and where it looked.
+- **The book and the catalogue disagree**, on the year for instance: the book's own pages win.
 - **The catalogue record is another edition**: publisher, date and ISBN are taken only from a record matched by ISBN. A match by title and author gives the description alone.
-- **The file has no pages that can be read**: the section says so, and the search runs on the title and author alone.
-- **No API key**: the section asks for it once, as Restore does.
+- **Nothing is found**: the line says "Nothing was found in the book or the catalogues." and keeps the link to "Edit book".
+- **The file has no pages that can be read**: the search runs on the title and author alone.
 
-## Journey 5: making an EPUB and an AZW3
+## Journey 4: an EPUB
 
-The Files section converts with the built-in converter when it can, and offers Claude when it cannot or when the result is poor.
+The row makes an EPUB with the built-in converter when it can, and opens today's Restore page when it takes Claude.
 
-1. For a file the built-in converter reads, the section offers "Make an EPUB and an AZW3", which is free and takes seconds.
-2. For a scanned PDF, or after a poor conversion, it explains why the built-in converter is not enough and offers "Convert with Claude", with the pages to send, the estimate and the ceiling.
-3. "Make" chooses "EPUB and AZW3" or "EPUB only". Claude makes the EPUB; the AZW3 is made from it by the built-in converter.
-4. It runs as Restore does: a sample of 10 pages first, ending there if the book would not come out well, otherwise to the end.
-5. The outcome lists the passages that could not be read with certainty, as today.
+1. "Make one" converts with the built-in converter. It is free and takes seconds; the row becomes the file, and an AZW3 is added with it.
+2. "Make one with Claude…" opens the Restore page, which says what would be done, the pages to send, the estimate and the amount at which it stops.
+3. It runs as Restore does today: a sample of 10 pages first, ending there if the book would not come out well, otherwise to the end.
+4. It adds the EPUB and, new, an AZW3 made from it.
 
-This is today's Restore, moved. `/books/12/restore` leads to the Fix page, and the page keeps its stages, its report and its limits.
+![Today's Restore page, opened from the row: what it does, what it costs, and one button](fix-a-book/epub.png)
+
+*Step 2: the Restore page, as today, reached from the row.*
 
 What can go wrong:
 
-- **The book already has an EPUB**: the new one takes its place, and the old one can be put back for 30 days. Today it is gone.
+- **The EPUB came out badly** (no chapters, lines ending mid-sentence): the EPUB row gains "Make it again with Claude…". The new EPUB takes the old one's place, and Activity can put the old one back.
 - **Claude ends after the sample**: only those pages are paid for, and nothing is added.
-- **A format nothing here reads**, such as MOBI without calibre: the section says so, and says what would: calibre, or the Docker image.
-
-## Journey 6: fixing everything, and several books
-
-One press does all a book needs, without anyone watching; what needs an answer waits.
-
-![The Fix page while everything is being fixed, step by step](fix-a-book/running.png)
-
-*Fixing everything in one book.*
-
-1. Fixing one book starts with "Fix all three" on its Fix page.
-2. Fixing several starts in one of two places. On the Needs fixing page, "Fix all 5…" takes every book listed, and "Fix 2 selected…" the ticked ones. On any shelf, ticking books brings up the bar of selected books, which gains "Fix…" beside "Send to Kindle".
-3. Either way a dialog says what would be done, to how many books, and what each part costs. Each part can be unticked. Books in a selection with nothing wrong are counted out.
-4. It runs in the background. The Fix page, the Needs fixing page and Activity show how far it has come and what it has cost so far.
-5. Empty details are filled in. A cover is used when it is the cover of the book's ISBN. An EPUB and an AZW3 are added.
-6. Whatever would replace something, and a cover found only by title, is not applied. The book stays on the Needs fixing page, which now says what is waiting: "2 suggestions to look at", "3 covers to choose from".
-7. The outcome lists what was done with "Put back" beside each, how long it took and what it cost.
-
-![The Needs fixing page with its Fix all 5 button](fix-a-book/needs-fixing.png)
-
-*Step 2, the first place: "Fix all 5…" on the Needs fixing page.*
-
-![Three books ticked on a shelf, and the bar of selected books with a Fix button](fix-a-book/selection.png)
-
-*Step 2, the second place: "Fix…" in the bar of selected books.*
-
-![A dialog listing what fixing five books would do and cost](fix-a-book/fix-several.png)
-
-*Step 3: what fixing five books would do.*
-
-![The outcome of a fix: a cover, five details and two files added, each of which can be put back](fix-a-book/outcome.png)
-
-*Step 7: what was done to one book.*
-
-![The Needs fixing page after fixing five books: two are gone, three wait for a decision](fix-a-book/waiting.png)
-
-*Step 6: the page afterwards. It is also the list of what is waiting.*
-
-What can go wrong:
-
-- **The ceiling is reached**: it stops, keeps what is done, and says which books are left.
-- **It is stopped**: the same. Pages already read are paid for.
-- **One book fails**: the others carry on, and the failed one stays on the Needs fixing page with the reason.
-- **A fix was wrong**: "Put back" on the outcome or in Activity returns the cover or the details to what they were, and removes the files it added.
+- **A format nothing here reads**, such as MOBI without calibre: the row says so and offers nothing.
 
 ## How it would be built
 
-- **Checks** live in a new `internal/fix` package: one function from a book and its files to a list of findings. The library runs it on import, edit and rescan and stores the result in the index, so that the Needs fixing page is a query. Waved-away checks go in the book's sidecar, so they survive a rescan and a sync.
-- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_detail`. The last takes a field, a value, a source and whether it is a guess; code validates it and holds it. Catalogue search reuses the sources in `internal/covers`.
-- **Suggestions** are held with the job until saved or discarded; nothing is written to the book before that.
-- **Put back** keeps the replaced cover, details and file under the library's details folder for 30 days, keyed by job.
-- **Routes**, all for admins: `GET /api/books/{id}/fix` for the findings and what each repair would involve, `POST /api/books/{id}/fix` to start one or all, `POST /api/books/{id}/fix/details` to save chosen suggestions, `POST /api/fixes` for several books, `POST /api/jobs/{id}/undo`. `GET /api/fixes` lists the books that need fixing; `GET /api/books` and the facets are untouched.
-- **Order of work**: the checks, the Needs fixing page and the Fix page with the cover step first, since they need no model; then details; then Restore moved into Files with the AZW3; then several books at once.
+- **Checks** are one function from a book and its files to its gaps, in a new `internal/fix` package. `GET /api/books/{id}` carries the result for admins. Nothing is stored and no list is kept.
+- **Cover** reuses `internal/covers` and the `CoverFinder` dialog, with the fields folded and the first result chosen.
+- **Details** follow `internal/restore`: a session on docker-agent with three tools, `read_pages`, `search_catalogues` and `suggest_detail`. The last takes a field, a value and a source; code validates it and holds it with the job until saved or discarded. Routes: `POST /api/books/{id}/details/suggest` and `POST /api/books/{id}/details/accept`.
+- **EPUB** is today's convert and restore; restore learns to add an AZW3.
+- **Undo** keeps the replaced cover, details or EPUB under the library's details folder for 30 days, keyed by job: `POST /api/jobs/{id}/undo`.
+- **Order of work**: the checks and the cover link first, since they need no model; then the EPUB row; then details.
 
 ## Decisions to take
 
@@ -278,15 +231,12 @@ The journeys assume the first answer to each.
 
 | Question | Assumed | The alternative |
 | --- | --- | --- |
-| Where is the list of books that need fixing? | A section in the top bar, with no count | Under Activity, as a second tab; or with a count beside the name |
-| Is "Fix book" shown on a book with nothing wrong? | Yes, always, so that it is always in the same place | Only when a check fails, which makes the book page say something is wrong |
-| Is a book with only "details missing" listed? | Yes, when nothing at all is written down | Only no author and file-name titles count; thin details show on the Fix page alone |
-| How small is too small for a cover? | Under 300 pixels on the shorter side | Under 500, which is where a Kindle screen starts to show it |
-| Does Claude ever write a description? | No. Blurb or catalogue only | Offer one, marked as written by Claude and never ticked |
-| Can Claude suggest a new category? | No. Only ones the library has | Yes, unticked |
-| Is a cover found by title ever used unasked? | No | Yes, when title and author match exactly and it is the only one found |
-| Should books be checked with Claude as they are added? | No. Noticing is free; Claude runs when asked | A setting that fixes each new book up to a monthly ceiling |
-| Does "Convert with Claude" take sources other than PDF? | No, PDF only at first, as Restore | Word documents next; MOBI needs a reader first |
-| How long is what a fix replaced kept? | 30 days | Until the next sync, or for ever |
+| Is a small cover prompted for, or only a missing one? | Both, under 300 pixels on the shorter side | Only a missing one; a small cover is changed from "Edit book" |
+| Is the source of each suggestion shown, or a hover away? | Shown, in small type | On hover, which makes the list plainer and the sources harder to find |
+| Does Claude ever write a description? | No. Blurb or catalogue only | Offer one, marked as written by Claude and unticked |
+| Are categories suggested? | No | Only ones the library already has |
+| Can a prompt be switched off for a book? | No. It is one line and is left alone | "Do not suggest for this book" inside the cover dialog |
+| Does "Make one with Claude…" take sources other than PDF? | No, PDF only at first, as Restore | Word documents next; MOBI needs a reader first |
+| How long is what a change replaced kept? | 30 days | Until the next sync, or for ever |
 
-Left out on purpose: repairing the inside of an EPUB that opens (broken links, missing contents), finding duplicates, merging editions, and fixing books on the Kindle.
+Left for later, on purpose: a list of the books with gaps, fixing several books at once, fixing everything in one book with one press, checking books with Claude as they are added, repairing the inside of an EPUB that opens, duplicates and editions.
