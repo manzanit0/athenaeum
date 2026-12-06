@@ -54,6 +54,9 @@ type Record struct {
 	Publisher string `json:"publisher"`
 	// Published is the publication date as the catalogue writes it.
 	Published string `json:"published"`
+	// First reports whether Published is when the work first came out,
+	// and not when one edition of it did.
+	First bool `json:"first,omitempty"`
 	// Language is the language of the book.
 	Language string `json:"language"`
 	// ISBN is the number of the edition.

@@ -37,19 +37,23 @@ test("suggests the details of a book that has none, and saves the ones that are 
   // What was found, each with where it is from, all kept unless unticked.
   const found = page.getByRole("region", { name: "Suggested details" });
   await expect(found.getByText("Read from 1 page of the book and found in Open Library. Nothing is saved yet.")).toBeVisible();
-  await expect(found.getByRole("checkbox")).toHaveCount(5);
+  await expect(found.getByRole("checkbox")).toHaveCount(6);
   await expect(found.getByRole("listitem").filter({ hasText: "Publisher" })).toContainText("Pendeen Press");
+  // Categories are Claude's own choice, and say which of them the library does not have yet.
+  await expect(found.getByRole("listitem").filter({ hasText: "Categories" })).toContainText("Chosen by Claude · new:");
+  await expect(found.getByRole("listitem").filter({ hasText: "Categories" })).toContainText("Voyages / Surveying");
   await expect(found.getByRole("listitem").filter({ hasText: "Copyright page, page 1" })).toContainText("9780306406157");
   await found.getByRole("checkbox", { name: /Language/ }).uncheck();
-  await found.getByRole("button", { name: "Save 4 details" }).click();
+  await found.getByRole("button", { name: "Save 5 details" }).click();
 
   await expect(found).toHaveCount(0);
   await expect(page.getByText("Pendeen Press")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Surveying/ })).toBeVisible();
   await expect(page.getByText("English")).toHaveCount(0);
   // A book with details is not asked about again.
   await expect(page.getByRole("button", { name: "Suggest details with Claude" })).toHaveCount(0);
 
-  await notice(page, "Saved 4 details").getByRole("button", { name: "Undo" }).click();
+  await notice(page, "Saved 5 details").getByRole("button", { name: "Undo" }).click();
   await expect(notice(page, "The details are as they were")).toBeVisible();
   await expect(page.getByText("Pendeen Press")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Suggest details with Claude" })).toBeVisible();
@@ -69,7 +73,7 @@ test("searches the web for a book the catalogues do not hold, and says what it i
   // What the web gave names the page it is from, and what the page does not print is left out.
   const found = page.getByRole("region", { name: "Suggested details" });
   await expect(found.getByText("Read from 1 page of the book and found on the web. Nothing is saved yet.")).toBeVisible();
-  await expect(found.getByRole("checkbox")).toHaveCount(2);
+  await expect(found.getByRole("checkbox")).toHaveCount(3);
   await expect(found.getByRole("listitem").filter({ hasText: "Publisher" })).toContainText("Saltmarsh Books");
   await expect(found.getByRole("link", { name: "saltmarshbooks.example" }).first()).toHaveAttribute(
     "href",
@@ -86,7 +90,7 @@ test("searches the web for a book the catalogues do not hold, and says what it i
     "Searched the web for “Nothing book”: 1 page",
     "Read saltmarshbooks.example",
   ]);
-  await found.getByRole("button", { name: "Save 2 details" }).click();
+  await found.getByRole("button", { name: "Save 3 details" }).click();
   await expect(page.getByText("Saltmarsh Books")).toBeVisible();
 });
 

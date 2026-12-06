@@ -172,12 +172,20 @@ export interface Gaps {
 }
 
 /** The details of a book a value can be suggested for. */
-export type DetailField = "title" | "authors" | "publisher" | "published" | "language" | "isbn" | "description";
+export type DetailField =
+  | "title"
+  | "authors"
+  | "publisher"
+  | "published"
+  | "language"
+  | "isbn"
+  | "description"
+  | "categories";
 
 /** A value suggested for one detail of a book. */
 export interface Suggestion {
   field: DetailField;
-  /** The value; several authors are separated by commas. */
+  /** The value; several authors are separated by commas, several categories by semicolons. */
   value: string;
   /** Where the value is from, in words. */
   source: string;

@@ -52,11 +52,17 @@ var (
 	// readPage matches the identifier a page of the web is given when it
 	// is read.
 	readPage = regexp.MustCompile(`^(w\d+) \| `)
+	// sorted matches a request that asks for categories.
+	sorted = regexp.MustCompile(`(?m)^The details (asked for|to check, and to fill in where nothing is written down): .*\bcategories\b`)
 )
 
 // ISBN is the number the stand-in reads on the first page it is shown
 // of a book whose details it looks up.
 const ISBN = "9780306406157"
+
+// Categories is what the stand-in files a book under when it is asked
+// to: one category most libraries have, and one of its own.
+const Categories = "fiction; Voyages / Surveying"
 
 // Model stands in for a language model. Asked for pages, it reads them
 // and saves a page with text as the text it was shown, a line set large
@@ -287,6 +293,7 @@ func details(prompt string, results []string, made map[string]int, onWeb bool) [
 					{Field: restore.FieldPublisher, Value: webtest.Publisher, Web: page[1]},
 					{Field: restore.FieldPublished, Value: webtest.Published, Web: page[1]},
 					{Field: restore.FieldISBN, Value: ISBN, Web: page[1]},
+					{Field: restore.FieldCategories, Value: Categories},
 				}})}
 			}
 		}
@@ -301,6 +308,9 @@ func details(prompt string, results []string, made map[string]int, onWeb bool) [
 			detail = restore.DetailArgs{Field: field[1], Value: ISBN, Page: page, Where: "copyright page"}
 		}
 		list = append(list, detail)
+	}
+	if sorted.MatchString(prompt) {
+		list = append(list, restore.DetailArgs{Field: restore.FieldCategories, Value: Categories})
 	}
 	return []tools.ToolCall{call(restore.ToolSuggestDetails, restore.SuggestArgs{Details: list})}
 }

@@ -128,7 +128,7 @@ func (o *OpenLibrary) describe(ctx context.Context, key string) string {
 
 // byTitle returns the works matching the title and author.
 func (o *OpenLibrary) byTitle(ctx context.Context, q Query) ([]Record, error) {
-	params := url.Values{"title": {q.Title}, "limit": {fmt.Sprint(perSource)}, "fields": {"key,title,author_name,language"}}
+	params := url.Values{"title": {q.Title}, "limit": {fmt.Sprint(perSource)}, "fields": {"key,title,author_name,language,first_publish_year"}}
 	if q.Author != "" {
 		params.Set("author", q.Author)
 	}
@@ -138,6 +138,7 @@ func (o *OpenLibrary) byTitle(ctx context.Context, q Query) ([]Record, error) {
 			Title    string   `json:"title"`
 			Authors  []string `json:"author_name"`
 			Language []string `json:"language"`
+			First    int      `json:"first_publish_year"`
 		} `json:"docs"`
 	}
 	if _, err := o.getJSON(ctx, o.APIURL+"/search.json?"+params.Encode(), &answer); err != nil {
@@ -149,6 +150,10 @@ func (o *OpenLibrary) byTitle(ctx context.Context, q Query) ([]Record, error) {
 		// A work in several languages does not say which this book is in.
 		if len(doc.Language) == 1 {
 			record.Language = doc.Language[0]
+		}
+		// A work has no date of its own but the year it first came out.
+		if doc.First > 0 {
+			record.Published, record.First = fmt.Sprint(doc.First), true
 		}
 		if doc.Key != "" {
 			record.Description = o.describe(ctx, doc.Key)

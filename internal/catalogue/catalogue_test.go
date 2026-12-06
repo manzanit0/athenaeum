@@ -49,7 +49,7 @@ func websites(t *testing.T) *httptest.Server {
 			fmt.Fprint(w, `{"docs":[]}`)
 			return
 		}
-		fmt.Fprint(w, `{"docs":[{"key":"/works/OL1W","title":"The Lead Line","author_name":["Hugh Carrow"],"language":["eng","fre"]}]}`)
+		fmt.Fprint(w, `{"docs":[{"key":"/works/OL1W","title":"The Lead Line","author_name":["Hugh Carrow"],"language":["eng","fre"],"first_publish_year":1974}]}`)
 	})
 	mux.HandleFunc("GET /books/feeds/volumes", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("q") == "isbn:9780306406157" {
@@ -95,6 +95,9 @@ func TestSearchByTitleSaysSoAndNamesWhatFailed(t *testing.T) {
 	}
 	if len(records) != 1 || records[0].ByISBN || records[0].Language != "" || records[0].Description != "Sounding by hand." {
 		t.Errorf("records = %+v, want one found by title, with no language to go by", records)
+	}
+	if records[0].Published != "1974" || !records[0].First {
+		t.Errorf("records = %+v, want the year the work was first published, said to be that", records)
 	}
 }
 

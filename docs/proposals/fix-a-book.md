@@ -107,7 +107,9 @@ A second round of reading asked a narrower question: how do products known for s
 | Every suggestion names its source | "Title page, page 3", "Open Library, by ISBN", or the website, linked to the page, in small type at the end of the row. | Apple machine learning; HAX G11 |
 | The web is the last resort | Searched only after the book and the catalogues, and only for what is still missing. It fills gaps and never replaces what is written down. | Cost; edition mix-ups |
 | The work is visible | While Claude works the line names the step under way and lists the steps done. Afterwards they fold behind "What Claude did". | HAX G2; Apple machine learning |
-| No guesses, no invented text | A detail Claude is not sure of is left out. A description comes from the book's blurb, a catalogue record or a page of the web that prints it. Categories are not suggested. | Apple machine learning; HAX G10 |
+| No guesses, no invented text | A detail Claude is not sure of is left out. A description comes from the book's blurb, a catalogue record or a page of the web that prints it. |
+| The edition when it is known, the work when it is not | Publisher, date and ISBN are always tried for. Best is what the book prints, then a record found by its ISBN, then the record or web page that fits best. A date that is unclear becomes the year the work was first published. | Feedback on the build |
+| Categories come from the library first | Claude files the book under one to three categories. It uses one the library has when one fits, and makes a new one only when none does; the row says which are new. | Feedback on the build | Apple machine learning; HAX G10 |
 | The model reads and judges, code writes | Claude gets narrow tools: read pages, search the catalogues, search the web, read a web page, suggest a detail. ISBNs are checked, dates parsed and web values matched against the page by code before anything is shown. | Restore's existing design |
 | Cost before spending | The details link carries its cost. Converting with Claude opens today's Restore page, which shows pages, estimate and ceiling first. | Restore |
 | Undo | The notice after a change says "Undo". Activity keeps "Put back" for 30 days. | Apple machine learning; HAX G9; Zotero |
@@ -193,12 +195,13 @@ Claude reads the pages that say what a book is, looks it up, and the suggestions
 5. A row that replaces something says "Instead of" and what.
 6. "Save 7 details" saves the ticked rows; the notice offers "Undo". "Discard" puts the line back.
 
-Details Claude is not sure of, and details nothing was found for, have no row.
+Details Claude is not sure of, and details nothing was found for, have no row. The last row is "Categories": Claude's own choice, with no page or record behind it.
 
 What can go wrong:
 
 - **The book and the catalogue disagree**, on the year for instance: the book's own pages win.
-- **The catalogue record is another edition**: publisher, date and ISBN are taken only from a record matched by ISBN. A match by title and author gives the description alone.
+- **The catalogue record may be another edition**: publisher, date and ISBN come from the book or a record matched by ISBN when there is one. Without one they come from the best match by title and author, the row says "by title and author", and the date is the year the work was first published.
+- **No category fits**: Claude makes a new one, written like the library's own ("Fiction / Sea Stories"), and the row says "new". A book that has categories keeps them, on the book page and in the check alike.
 - **Nothing is found**: the line says "Nothing was found in the book, the catalogues or on the web.", with the steps taken folded under it, and keeps the link to "Edit book".
 - **The file has no pages that can be read**: the search runs on the title and author alone.
 
@@ -251,7 +254,7 @@ The first and last pages are read, as for suggested details, and the book is loo
 
 - **A value for an empty field is ticked. One that replaces what is written down is not.** Overruling what the owner typed is a choice; "Tick all" makes it in one press.
 - **What is written down is replaced only on the word of the book**: a page that prints the value, or a catalogue record found by an ISBN that a page prints. A record found by title and author may be another edition, and is not enough.
-- **The description is never questioned.** It is filled in when empty and otherwise left alone.
+- **The description and the categories are never questioned.** They are filled in when empty and otherwise left alone. Categories are Claude's own choice, from the library's categories first.
 
 "Use N details in the form" puts the ticked values into the form and saves nothing. Each changed field is marked and says what it held and where the new value is from. "Take them out" undoes all of them; "Save changes" is the form's own button.
 
@@ -285,7 +288,7 @@ The journeys assume the first answer to each.
 | Is a small cover prompted for, or only a missing one? | Both, under 300 pixels on the shorter side | Only a missing one; a small cover is changed from "Edit book" |
 | Is the source of each suggestion shown, or a hover away? | Shown, in small type | On hover, which makes the list plainer and the sources harder to find |
 | Does Claude ever write a description? | No. Blurb, catalogue or a web page that prints it | Offer one, marked as written by Claude and unticked |
-| Are categories suggested? | No | Only ones the library already has |
+| Are categories suggested? | Yes: the library's own first, a new one when none fits | Only ones the library already has |
 | Can a prompt be switched off for a book? | No. It is one line and is left alone | "Do not suggest for this book" inside the cover dialog |
 | Does "Make one with Claude…" take sources other than PDF? | No, PDF only at first, as Restore | Word documents next; MOBI needs a reader first |
 | How long is what a change replaced kept? | 30 days | Until the next sync, or for ever |

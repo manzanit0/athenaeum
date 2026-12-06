@@ -16,7 +16,7 @@ import {
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
-import { fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, Trail, useDetailsJob } from "../Gaps";
+import { categoriesOf, fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, Trail, useDetailsJob } from "../Gaps";
 import { byline, bytes, count, dollars, languageName, monthNames, publishedOn, splitList } from "../format";
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
@@ -77,6 +77,8 @@ function draftPart(field: DetailField, value: string): Partial<Draft> {
 interface Applied {
   before: Partial<Draft>;
   note: string;
+  /** The categories the book was filed under before, when the value is its categories. */
+  tags?: string[];
 }
 
 /** Says which details the check found to be right, as a sentence, or nothing when there are none. */
@@ -286,6 +288,12 @@ function DetailsForm({
     let next = draft;
     const marks = { ...applied };
     for (const { field, value, source, replaces } of suggestions) {
+      // Categories are kept beside the form values, and are put back the same way.
+      if (field === "categories") {
+        marks[field] = { before: {}, note: `Was empty · ${source}`, tags: marks[field]?.tags ?? tags };
+        setTags(categoriesOf(value));
+        continue;
+      }
       const part = draftPart(field, value);
       const before = Object.fromEntries(Object.keys(part).map((key) => [key, next[key as keyof Draft]])) as Partial<Draft>;
       const was = replaces ? `Was “${shownDetail(field, replaces)}”` : "Was empty";
@@ -298,6 +306,9 @@ function DetailsForm({
   };
   const takeOut = () => {
     setDraft(Object.values(applied).reduce((next, mark) => ({ ...next, ...mark.before }), draft));
+    if (applied.categories?.tags) {
+      setTags(applied.categories.tags);
+    }
     setApplied({});
   };
   const marks = Object.keys(applied).length;
@@ -391,6 +402,7 @@ function DetailsForm({
       <Field label="Language" placeholder="en" className="sm:col-span-2" {...bind("language")} {...mark("language")} />
       <Field label="ISBN" className="sm:col-span-4" {...bind("isbn")} {...mark("isbn")} />
       <CategoryPicker value={tags} known={library.data?.tags ?? []} onChange={setTags} />
+      {applied.categories && <p className="-mt-3 text-[0.87rem] text-soft sm:col-span-6">{applied.categories.note}</p>}
       <TextArea label="Description" className="sm:col-span-6" {...bind("description")} {...mark("description")} />
       <div className="sm:col-span-6">
         <Button type="submit" variant="primary" disabled={saving}>

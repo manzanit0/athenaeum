@@ -62,12 +62,12 @@ func TestSuggestDetailsReadsTheBookAndFillsWhatIsEmpty(t *testing.T) {
 	if _, ok := fields["series"]; ok {
 		t.Error("a detail nobody asked for was kept")
 	}
-	if len(got.Suggestions) != 6 || got.Suggestions[0].Field != restore.FieldTitle {
-		t.Errorf("suggestions = %+v, want six with the title first", got.Suggestions)
+	if len(got.Suggestions) != 7 || got.Suggestions[0].Field != restore.FieldTitle {
+		t.Errorf("suggestions = %+v, want seven with the title first", got.Suggestions)
 	}
 }
 
-func TestSuggestDetailsWithoutPagesTakesNoEditionFromATitleMatch(t *testing.T) {
+func TestSuggestDetailsWithoutPagesTakesTheEditionFromATitleMatch(t *testing.T) {
 	got, err := restore.SuggestDetails(context.Background(), restore.DetailOptions{
 		Model:     &restoretest.Model{Tokens: 1000},
 		Metadata:  meta.Metadata{Title: "The Lead Line"},
@@ -77,10 +77,14 @@ func TestSuggestDetailsWithoutPagesTakesNoEditionFromATitleMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	fields := byField(got)
-	for _, field := range []string{restore.FieldPublisher, restore.FieldPublished, restore.FieldISBN, restore.FieldTitle} {
-		if s, ok := fields[field]; ok {
-			t.Errorf("%s = %+v was suggested from a record found by title", field, s)
+	// With no ISBN to go by, the record that fits the book is better than nothing.
+	for _, field := range []string{restore.FieldPublisher, restore.FieldPublished, restore.FieldISBN} {
+		if s := fields[field]; s.Value == "" || !strings.Contains(s.Source, "by title and author") {
+			t.Errorf("%s = %+v, want it taken from the record found by title, and said to be", field, s)
 		}
+	}
+	if s, ok := fields[restore.FieldTitle]; ok {
+		t.Errorf("title = %+v was suggested for a book whose title is fine", s)
 	}
 	if authors := fields[restore.FieldAuthors]; authors.Value != "Hugh Carrow" || !strings.Contains(authors.Source, "by title and author") {
 		t.Errorf("authors = %+v", authors)
@@ -280,5 +284,51 @@ func TestCheckDetailsNeverReplacesWhatIsWrittenDownFromTheWeb(t *testing.T) {
 	}
 	if len(got.Matches) != 1 || got.Matches[0] != restore.FieldPublished {
 		t.Errorf("matches = %q, want the year the web agrees with", got.Matches)
+	}
+}
+
+func TestSuggestDetailsFilesTheBookUnderCategoriesTheLibraryHas(t *testing.T) {
+	opts := restore.DetailOptions{
+		Model: &restoretest.Model{Tokens: 1000}, Metadata: meta.Metadata{Title: "The Lead Line"},
+		Catalogue: cataloguetest.Catalogue(), Categories: []string{"History", "Fiction"},
+	}
+	got, err := restore.SuggestDetails(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filed := byField(got)[restore.FieldCategories]
+	if filed.Value != "Fiction; Voyages / Surveying" || filed.Source != "Chosen by Claude · new: Voyages / Surveying" {
+		t.Errorf("categories = %+v, want the one the library has as it writes it, and the new one named", filed)
+	}
+
+	opts.Categories = []string{"Fiction", "Voyages / Surveying"}
+	if got, err = restore.SuggestDetails(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if filed = byField(got)[restore.FieldCategories]; filed.Source != "Chosen by Claude from the categories of the library" {
+		t.Errorf("categories = %+v, want them said to be the library's own", filed)
+	}
+
+	// A book that is filed somewhere stays there, and a check files one that is not.
+	opts.Metadata.Tags = []string{"Harbours"}
+	if got, err = restore.SuggestDetails(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if filed, ok := byField(got)[restore.FieldCategories]; ok {
+		t.Errorf("categories = %+v were suggested for a book that has some", filed)
+	}
+	opts.Metadata.Tags, opts.Check = nil, true
+	if got, err = restore.SuggestDetails(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if filed = byField(got)[restore.FieldCategories]; filed.Value != "Fiction; Voyages / Surveying" || filed.Replaces != "" {
+		t.Errorf("categories = %+v, want a check to file a book that has no categories", filed)
+	}
+	opts.Metadata.Tags = []string{"Harbours"}
+	if got, err = restore.SuggestDetails(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if filed, ok := byField(got)[restore.FieldCategories]; ok {
+		t.Errorf("categories = %+v were suggested by a check of a book that has some", filed)
 	}
 }

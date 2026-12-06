@@ -28,7 +28,16 @@ export const fieldNames: Record<DetailField, string> = {
   language: "Language",
   isbn: "ISBN",
   description: "Description",
+  categories: "Categories",
 };
+
+/** Returns the categories a suggested value names. */
+export function categoriesOf(value: string): string[] {
+  return value
+    .split(";")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
 
 /** Writes the value of a detail the way the book page shows it. */
 export function shownDetail(field: DetailField, value: string): string {
@@ -37,6 +46,8 @@ export function shownDetail(field: DetailField, value: string): string {
       return publishedOn(value) || value;
     case "language":
       return languageName(value);
+    case "categories":
+      return categoriesOf(value).join(" · ");
     default:
       return value;
   }
@@ -48,6 +59,8 @@ function chosenDetails(suggestions: Suggestion[]): Partial<Metadata> {
   for (const { field, value } of suggestions) {
     if (field === "authors") {
       out.authors = splitList(value);
+    } else if (field === "categories") {
+      out.tags = categoriesOf(value);
     } else {
       out[field] = value;
     }
@@ -61,6 +74,8 @@ function currentDetails(book: Book, suggestions: Suggestion[]): Partial<Metadata
   for (const { field } of suggestions) {
     if (field === "authors") {
       out.authors = book.authors;
+    } else if (field === "categories") {
+      out.tags = book.tags;
     } else {
       out[field] = book[field];
     }

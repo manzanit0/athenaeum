@@ -250,10 +250,17 @@ func (s *Server) lookUp(ctx context.Context, id int64, limit float64, check bool
 	if err != nil {
 		return nil, err
 	}
+	facets, err := s.Store.Facets(store.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
 	opts := restore.DetailOptions{
 		Model: model, Metadata: book.Metadata, ReplaceTitle: fix.FileNameTitle(book.Title),
 		Catalogue: s.catalogue(), Limit: limit, Check: check,
 		Web: s.web(), Progress: func(p restore.DetailProgress) { report(p) },
+	}
+	for _, tag := range facets.Tags {
+		opts.Categories = append(opts.Categories, tag.Value)
 	}
 	// The PDF shows the pages as they were printed; an EPUB shows its first and last documents.
 	for _, format := range []string{"pdf", "epub"} {
