@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -71,32 +70,6 @@ func (t *Tools) Embed(ctx context.Context, file string, m meta.Metadata, cover s
 	}
 	args := append([]string{file}, metadataArgs(m, cover, "--index")...)
 	return run(ctx, t.MetaBin, args...)
-}
-
-// ExtractCover returns the cover of the ebook at file as found by
-// ebook-meta, or nil when there is none.
-func (t *Tools) ExtractCover(ctx context.Context, file string) *meta.Cover {
-	if !t.CanEmbed() {
-		return nil
-	}
-	out, err := os.CreateTemp("", "cover-*.jpg")
-	if err != nil {
-		return nil
-	}
-	out.Close()
-	defer os.Remove(out.Name())
-	if err := run(ctx, t.MetaBin, file, "--get-cover", out.Name()); err != nil {
-		return nil
-	}
-	data, err := os.ReadFile(out.Name())
-	if err != nil {
-		return nil
-	}
-	ext := meta.ImageExt(data)
-	if ext == "" {
-		return nil
-	}
-	return &meta.Cover{Data: data, Ext: ext}
 }
 
 // metadataArgs builds the calibre options that set m and cover. indexFlag

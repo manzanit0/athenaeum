@@ -430,9 +430,6 @@ func (l *Library) describe(ctx context.Context, group []find) (meta.Metadata, *m
 			cover = found
 		}
 	}
-	if cover == nil && l.extractCover != nil {
-		cover = l.extractCover(ctx, l.abs(path.Join(group[0].dir, group[0].file.Filename)))
-	}
 	return m, cover
 }
 

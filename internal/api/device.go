@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/manzanit0/athenaeum/internal/azw3"
 	"github.com/manzanit0/athenaeum/internal/device"
 	"github.com/manzanit0/athenaeum/internal/store"
 )
@@ -208,7 +209,7 @@ func (s *Server) send(ctx context.Context, id int64, format string) (*sendResult
 	}
 	// Without a thumbnail the Kindle lists the book as "No image
 	// available", so a failure is worth a warning but not a failed send.
-	if err := s.Kindle.PutThumbnail(result.Path, s.Library.CoverPath(book)); err != nil && !errors.Is(err, device.ErrNoThumbnail) {
+	if err := s.Kindle.PutThumbnail(result.Path, s.coverOf(book), azw3.TitleCover(book.Title, book.Authors)); err != nil && !errors.Is(err, device.ErrNoThumbnail) {
 		slog.Warn("writing the Kindle thumbnail", "book", id, "path", result.Path, "error", err)
 	}
 	return result, nil
@@ -264,6 +265,17 @@ func (s *Server) embeddedCopy(ctx context.Context, book *store.Book, src string)
 		return "", err
 	}
 	return out.Name(), nil
+}
+
+// coverOf returns the cover the library has for book, or nil when it has
+// none.
+func (s *Server) coverOf(book *store.Book) []byte {
+	file := s.Library.CoverPath(book)
+	if file == "" {
+		return nil
+	}
+	data, _ := os.ReadFile(file)
+	return data
 }
 
 // deleteDeviceBook removes the book named by the path parameter from the

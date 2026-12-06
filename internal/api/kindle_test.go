@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/manzanit0/athenaeum/internal/azw3"
 	"github.com/manzanit0/athenaeum/internal/booktest"
+	"github.com/manzanit0/athenaeum/internal/device"
 	"github.com/manzanit0/athenaeum/internal/meta"
 	"github.com/manzanit0/athenaeum/internal/store"
 )
@@ -178,5 +181,36 @@ func TestDeviceBooksStayLinked(t *testing.T) {
 		if !linked[id] {
 			t.Errorf("book %d is not linked to a file on the Kindle: %+v", id, onDevice)
 		}
+	}
+}
+
+// TestSendMakesACoverForABookWithoutOne checks that a book the library
+// has no cover for is shown on the Kindle by its title and authors.
+func TestSendMakesACoverForABookWithoutOne(t *testing.T) {
+	e := newEnv(t)
+	thumbnails := filepath.Join(e.kindle, "system", "thumbnails")
+	if err := os.MkdirAll(filepath.Dir(thumbnails), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := e.importFile("tides.epub", booktest.EPUB(booktest.Book{Title: "Tides", Author: "Ines Marlow"}))
+	if b.Cover != "" {
+		t.Fatalf("a book imported without a cover has %q", b.Cover)
+	}
+	e.send(b.ID)
+
+	found, _ := filepath.Glob(filepath.Join(thumbnails, "thumbnail_*_portrait.jpg"))
+	if len(found) != 1 {
+		t.Fatalf("thumbnails = %v, want one", found)
+	}
+	got, err := os.ReadFile(found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := device.EncodeThumbnail(azw3.TitleCover("Tides", []string{"Ines Marlow"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Error("the thumbnail is not the cover made of the title and the author")
 	}
 }

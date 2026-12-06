@@ -198,7 +198,7 @@ func (cfg config) newServer(dir string, st *store.Store) (*api.Server, error) {
 		ConvertBin: cfg.ebookConvert, MetaBin: cfg.ebookMeta,
 		PreferCalibre: cfg.converter == "calibre",
 	}
-	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st, tools.ExtractCover)
+	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st)
 	if err != nil {
 		return nil, err
 	}

@@ -90,7 +90,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	accounts := &megasync.Accounts{Service: &megatest.Service{Root: e.remote, DelayFile: e.delay}, Secrets: secrets}
-	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st, nil)
+	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st)
 	if err != nil {
 		t.Fatal(err)
 	}

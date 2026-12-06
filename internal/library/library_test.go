@@ -33,7 +33,7 @@ func newLibrary(t *testing.T) (*library.Library, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st, nil)
+	lib, err := library.New(filepath.Join(dir, "library"), filepath.Join(dir, "tmp"), st)
 	if err != nil {
 		t.Fatal(err)
 	}
