@@ -1,7 +1,7 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { shelfBook } from "./helpers";
+import { notice, shelfBook } from "./helpers";
 
 /** The server that runs with accounts, started beside the other one. */
 const origin = `http://localhost:${process.env.ATHENAEUM_E2E_ACCOUNTS_PORT ?? "8092"}`;
@@ -164,4 +164,216 @@ test("disabling an account signs the person out until it is enabled again", asyn
   await expect(mine.page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await theirs.close();
   await mine.context.close();
+});
+
+const second = { name: "marta", password: "the password marta chose" };
+const other = { name: "tomas", password: "what tomas signs in with", changed: "what tomas changed it to" };
+
+/** The folder the second library of these tests is made in. */
+const novels = path.join(__dirname, "..", ".work-accounts", "shelves", "Novels");
+
+/** Opens the menu on a person's row of the Users page and chooses from it. */
+async function act(page: Page, name: string, action: string): Promise<void> {
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+}
+
+/** Reads the temporary password the Users page shows, and closes the dialog. */
+async function handedOver(page: Page): Promise<string> {
+  const password = (await page.getByLabel("Temporary password").textContent()) ?? "";
+  await page.getByRole("button", { name: "Done" }).click();
+  return password;
+}
+
+/** Signs in with a temporary password and chooses one's own. */
+async function join(page: Page, who: { name: string; password: string }, issued: string): Promise<void> {
+  await signIn(page, { name: who.name, password: issued });
+  await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
+  await page.getByLabel("New password").fill(who.password);
+  await page.getByRole("button", { name: "Save and go to the library" }).click();
+  await expect(page.getByRole("heading", { name: "Choose your password" })).toHaveCount(0);
+}
+
+test("an admin adds a second admin, who cannot keep the temporary password", async ({ browser }) => {
+  const mine = await visit(browser);
+  await mine.page.goto("/users");
+  await signIn(mine.page, admin);
+  await mine.page.getByRole("button", { name: "Add someone" }).click();
+  await mine.page.getByLabel("Username").fill(second.name);
+  await mine.page.getByRole("radio", { name: /Admin/ }).check();
+  await mine.page.getByRole("button", { name: "Create account" }).click();
+  await expect(mine.page.getByRole("heading", { name: "marta can now sign in" })).toBeVisible();
+  const issued = await handedOver(mine.page);
+  await expect(mine.page.getByRole("row", { name: /marta/ })).toContainText("Admin");
+
+  // A username is one person's.
+  await mine.page.getByRole("button", { name: "Add someone" }).click();
+  await mine.page.getByLabel("Username").fill(second.name);
+  await mine.page.getByRole("button", { name: "Create account" }).click();
+  await expect(mine.page.getByRole("alert")).toHaveText("That username is taken.");
+  await mine.page.getByRole("button", { name: "Cancel" }).click();
+
+  // With a second admin, the first can be changed like anyone else.
+  await mine.page.getByRole("button", { name: "Actions for javier" }).click();
+  const menu = mine.page.getByRole("menu", { name: "Actions for javier" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Make reader", "Reset password…", "Disable account", "Remove…"]);
+  await mine.page.keyboard.press("Escape");
+
+  const theirs = await visit(browser);
+  await theirs.page.goto("/users");
+  await signIn(theirs.page, { name: second.name, password: issued });
+  await theirs.page.getByLabel("New password").fill(issued);
+  await theirs.page.getByRole("button", { name: "Save and go to the library" }).click();
+  await expect(theirs.page.getByRole("alert")).toHaveText("The new password must differ from the current one.");
+  await theirs.page.getByLabel("New password").fill(second.password);
+  await theirs.page.getByRole("button", { name: "Save and go to the library" }).click();
+
+  // The page they asked for, which is for admins.
+  await expect(theirs.page.getByRole("heading", { name: "Users" })).toBeVisible();
+  await expect(theirs.page.getByRole("row", { name: /marta/ })).toContainText("you");
+  await theirs.context.close();
+  await mine.context.close();
+});
+
+test("an admin changes a role and resets a password", async ({ browser }) => {
+  const mine = await visit(browser);
+  await mine.page.goto("/users");
+  await signIn(mine.page, admin);
+  await mine.page.getByRole("button", { name: "Add someone" }).click();
+  await mine.page.getByLabel("Username").fill(other.name);
+  await mine.page.getByRole("button", { name: "Create account" }).click();
+  const issued = await handedOver(mine.page);
+
+  const theirs = await visit(browser);
+  const page = theirs.page;
+  await page.goto("/");
+  await join(page, other, issued);
+  const sections = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
+  await expect(sections).toHaveText(["Library"]);
+  await expect(mine.page.getByRole("row", { name: /tomas/ })).toContainText("temporary password");
+  await mine.page.reload();
+  await expect(mine.page.getByRole("row", { name: /tomas/ })).not.toContainText("temporary password");
+
+  // A role takes effect without the person signing in again.
+  await act(mine.page, other.name, "Make admin");
+  await expect(notice(mine.page, "tomas is now an admin")).toBeVisible();
+  await page.reload();
+  await expect(sections).toHaveText(["Library", "Kindle", "MEGA sync", "Activity", "Users"]);
+  await act(mine.page, other.name, "Make reader");
+  await expect(notice(mine.page, "tomas is now a reader")).toBeVisible();
+  await page.reload();
+  await expect(sections).toHaveText(["Library"]);
+
+  // A reset asks first, signs the person out and makes the old password useless.
+  await act(mine.page, other.name, "Reset password…");
+  await expect(mine.page.getByRole("heading", { name: "Reset the password of tomas?" })).toBeVisible();
+  await mine.page.getByRole("button", { name: "Reset password", exact: true }).click();
+  await expect(mine.page.getByRole("heading", { name: "A new password for tomas" })).toBeVisible();
+  const reset = await handedOver(mine.page);
+  await expect(mine.page.getByRole("row", { name: /tomas/ })).toContainText("temporary password");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await signIn(page, other);
+  await expect(page.getByRole("alert")).toHaveText("That username and password do not match.");
+  await join(page, other, reset);
+  await expect(shelfBook(page, "Piranesi", "Susanna Clarke")).toBeVisible();
+  await theirs.context.close();
+  await mine.context.close();
+});
+
+test("someone changes their own password and signs out everywhere", async ({ browser }) => {
+  const here = await visit(browser);
+  const there = await visit(browser);
+  await here.page.goto("/account");
+  await signIn(here.page, other);
+  await there.page.goto("/");
+  await signIn(there.page, other);
+  await expect(shelfBook(there.page, "Piranesi", "Susanna Clarke")).toBeVisible();
+
+  const page = here.page;
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await page.getByLabel("Current password").fill("not what it is");
+  await page.getByLabel("New password").fill(other.changed);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText(/current password is not right/i)).toBeVisible();
+
+  await page.getByLabel("Current password").fill(other.password);
+  await page.getByLabel("New password").fill(other.changed);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(notice(page, "Password changed. Your other devices were signed out.")).toBeVisible();
+
+  // This device stays signed in; the other one does not.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await there.page.reload();
+  await expect(there.page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await signIn(there.page, { name: other.name, password: other.changed });
+  await expect(shelfBook(there.page, "Piranesi", "Susanna Clarke")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out everywhere" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await there.page.reload();
+  await expect(there.page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await there.context.close();
+  await here.context.close();
+});
+
+test("each person switches library for themselves", async ({ browser }) => {
+  fs.rmSync(path.dirname(novels), { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(novels), { recursive: true });
+  const mine = await visit(browser);
+  const theirs = await visit(browser);
+  await mine.page.goto("/libraries");
+  await signIn(mine.page, admin);
+  await theirs.page.goto("/");
+  await signIn(theirs.page, { name: other.name, password: other.changed });
+
+  // An admin starts a library and is taken to it; nobody else is.
+  await mine.page.getByLabel("Folder").fill(novels);
+  await mine.page.getByRole("button", { name: "Create folder and start a library" }).click();
+  await expect(mine.page.getByRole("button", { name: "Library: Novels", exact: true })).toBeVisible();
+  await expect(shelfBook(mine.page, "Piranesi", "Susanna Clarke")).toHaveCount(0);
+  await theirs.page.reload();
+  await expect(shelfBook(theirs.page, "Piranesi", "Susanna Clarke")).toBeVisible();
+
+  // A reader is offered every library, and nothing to manage them with.
+  await theirs.page.getByRole("button", { name: "Library: Default library", exact: true }).click();
+  const menu = theirs.page.getByRole("menu", { name: "Libraries" });
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(2);
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+  await menu.getByRole("menuitemradio", { name: "Novels" }).click();
+  await expect(theirs.page.getByRole("button", { name: "Library: Novels", exact: true })).toBeVisible();
+  await expect(shelfBook(theirs.page, "Piranesi", "Susanna Clarke")).toHaveCount(0);
+
+  // The admin goes back; the reader stays where they were.
+  await mine.page.getByRole("button", { name: "Library: Novels", exact: true }).click();
+  await mine.page.getByRole("menu", { name: "Libraries" }).getByRole("menuitemradio", { name: "Default library" }).click();
+  await expect(shelfBook(mine.page, "Piranesi", "Susanna Clarke")).toBeVisible();
+  await theirs.page.reload();
+  await expect(theirs.page.getByRole("button", { name: "Library: Novels", exact: true })).toBeVisible();
+  expect((await theirs.context.request.post("/api/libraries", { data: { path: path.join(novels, "Other") } })).status()).toBe(403);
+
+  await theirs.page.getByRole("button", { name: "Library: Novels", exact: true }).click();
+  await menu.getByRole("menuitemradio", { name: "Default library" }).click();
+  await expect(shelfBook(theirs.page, "Piranesi", "Susanna Clarke")).toBeVisible();
+  await theirs.context.close();
+  await mine.context.close();
+});
+
+test("the activity log says who started each piece of work", async ({ browser }) => {
+  const { context, page } = await visit(browser);
+  await page.goto("/");
+  await signIn(page, admin);
+  await shelfBook(page, "Piranesi", "Susanna Clarke").click();
+  await page.getByRole("link", { name: "Edit book" }).click();
+  await page.getByLabel("Convert to").selectOption("mobi");
+  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await expect(notice(page, "Converted to MOBI")).toBeVisible();
+
+  await page.goto("/activity");
+  const entry = page.getByRole("listitem").filter({ hasText: 'Convert "Piranesi" from EPUB to MOBI' }).first();
+  await expect(entry).toContainText("Done");
+  await expect(entry).toContainText("javier");
+  await context.close();
 });
