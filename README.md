@@ -1,7 +1,8 @@
 # Athenaeum
 
-A self-hosted ebook library for one person: one Go binary serving a JSON
-API and an embedded React interface.
+A self-hosted ebook library for one person, or for a few with accounts
+turned on: one Go binary serving a JSON API and an embedded React
+interface.
 
 ![The library as a shelf of covers, with categories, languages and formats to narrow it by](docs/screenshots/library.png)
 
@@ -16,12 +17,13 @@ API and an embedded React interface.
 - 📱 **Kindle**: send, remove and import over USB
 - ☁️ **MEGA sync**: two-way, previewed before it runs
 - 🗂️ **Libraries**: several, each a plain folder
+- 👥 **Accounts**: optional; admins manage, readers browse and download
 
 ## Installation
 
 Athenaeum runs either as a **web server** you open in a browser, or as
-a **macOS app** with its own window. There is no sign-in, so keep it on a
-trusted network.
+a **macOS app** with its own window. Out of the box there is no sign-in,
+so keep it on a trusted network or turn on [accounts](#accounts).
 
 ### Web server (Linux, macOS)
 
@@ -42,6 +44,30 @@ Download `Athenaeum-<version>-macos-universal.zip` from the latest
 [release](https://github.com/manzanit0/athenaeum/releases), unzip it and
 move `Athenaeum.app` to Applications. It is not notarized, so allow it
 under **System Settings → Privacy & Security** the first time.
+
+## Accounts
+
+Set `ATHENAEUM_USERS=1` on the web server to require a sign-in. The macOS
+app never does.
+
+```sh
+docker run -p 8080:8080 -e ATHENAEUM_USERS=1 -v athenaeum-data:/data ghcr.io/manzanit0/athenaeum
+```
+
+- **The first person to open the server becomes its admin**, so set it
+  up before exposing it.
+- **Admins** do everything, and add people from the Users page. Each new
+  person gets a temporary password to be passed on by hand, and chooses
+  their own at first sign-in. No email is involved.
+- **Readers** browse, read in the browser and download, in every
+  library. They cannot add or edit books, use the Kindle, sync or
+  restore.
+- **Locked out?** Another admin can reset the password, or run
+  `athenaeum -reset-password <username>` on the server for a temporary
+  one.
+
+Serve it over HTTPS when it leaves your network. The design is in
+[docs/proposals/multi-user.md](docs/proposals/multi-user.md).
 
 ## Tech decisions
 
@@ -65,8 +91,12 @@ under **System Settings → Privacy & Security** the first time.
 - **Secrets sealed at rest.** The MEGA session and API key are stored
   with AES-256-GCM, keyed by a passphrase (`ATHENAEUM_SECRET`) or a
   per-library key file. The password itself is never stored.
-- **No auth by design.** It is meant for one person on a trusted network;
-  put it behind HTTPS if it leaves your machine.
+- **Accounts are opt-in, and one table decides access.** Without
+  `ATHENAEUM_USERS` nothing asks who you are. With it, every route
+  declares whether it is for admins, readers or anyone, so no handler
+  checks roles itself. Accounts live in the home folder, outside any
+  library; passwords are kept as PBKDF2 hashes and sessions as hashes
+  of their tokens.
 - **Tested against real stand-ins.** Go and Playwright tests run the
   real server with a fake `ebook-convert` and a MEGA backed by a local
   folder.
