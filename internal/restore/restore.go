@@ -359,10 +359,7 @@ func (r *run) spend(usage *agentrt.MessageUsage) {
 	r.mu.Lock()
 	r.input += usage.InputTokens + usage.CachedInputTokens + usage.CacheWriteTokens
 	r.output += usage.OutputTokens
-	if p, ok := prices[r.opts.Model.ID().Model]; ok {
-		r.cost += (float64(usage.InputTokens)*p.input + float64(usage.CachedInputTokens)*p.input*0.1 +
-			float64(usage.CacheWriteTokens)*p.input*1.25 + float64(usage.OutputTokens)*p.output) / 1e6
-	}
+	r.cost += costOf(r.opts.Model.ID().Model, usage)
 	over := r.opts.Limit > 0 && r.cost > r.opts.Limit
 	cost := r.cost
 	r.mu.Unlock()
@@ -418,8 +415,17 @@ func quote(text string) string {
 // session has the model work on prompt with the given tools until it
 // stops, and returns how it came to its end.
 func (r *run) session(ctx context.Context, prompt string, kit []tools.Tool) ending {
+	return converse(ctx, r.opts.Model, "Restore", instruction, prompt, kit, r.spend)
+}
+
+// converse has model work on prompt under the given instruction and
+// with the given tools until it stops, and returns how it came to its
+// end. spend is told what every answer cost. title names the work in
+// the log.
+func converse(ctx context.Context, model Model, title, instruction, prompt string, kit []tools.Tool,
+	spend func(*agentrt.MessageUsage)) ending {
 	worker := agent.New("restorer", instruction,
-		agent.WithModel(r.opts.Model),
+		agent.WithModel(model),
 		agent.WithTools(kit...),
 		agent.WithMaxIterations(maxTurns),
 	)
@@ -431,7 +437,7 @@ func (r *run) session(ctx context.Context, prompt string, kit []tools.Tool) endi
 	defer rt.Close()
 	sess := session.New(
 		session.WithUserMessage(prompt),
-		session.WithTitle("Restore"),
+		session.WithTitle(title),
 		session.WithToolsApproved(true),
 	)
 	var end ending
@@ -441,7 +447,7 @@ func (r *run) session(ctx context.Context, prompt string, kit []tools.Tool) endi
 			end.err = errors.New(e.Error)
 		case *agentrt.TokenUsageEvent:
 			if e.Usage != nil && !e.Usage.SnapshotOnly && e.Usage.LastMessage != nil {
-				r.spend(e.Usage.LastMessage)
+				spend(e.Usage.LastMessage)
 				end.finish, end.said = e.Usage.LastMessage.FinishReason, ""
 			}
 		case *agentrt.AgentChoiceEvent:
@@ -463,10 +469,21 @@ func (r *run) session(ctx context.Context, prompt string, kit []tools.Tool) endi
 		end.err = err
 	}
 	if end.err != nil || end.finish != chat.FinishReasonStop {
-		slog.Warn("a restore session ended early", "prompt", quote(prompt), "finish", end.finish,
+		slog.Warn("a session with the model ended early", "work", title, "prompt", quote(prompt), "finish", end.finish,
 			"error", end.err, "turns", end.turns, "refused", end.refused, "said", quote(end.said))
 	}
 	return end
+}
+
+// costOf returns what one answer of the model called name cost, in
+// dollars; zero when the price of the model is not known.
+func costOf(name string, usage *agentrt.MessageUsage) float64 {
+	p, ok := prices[name]
+	if !ok {
+		return 0
+	}
+	return (float64(usage.InputTokens)*p.input + float64(usage.CachedInputTokens)*p.input*0.1 +
+		float64(usage.CacheWriteTokens)*p.input*1.25 + float64(usage.OutputTokens)*p.output) / 1e6
 }
 
 // work has the model transcribe the pages of b. When pages are left

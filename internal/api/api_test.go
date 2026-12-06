@@ -19,6 +19,7 @@ import (
 
 	"github.com/manzanit0/athenaeum/internal/api"
 	"github.com/manzanit0/athenaeum/internal/booktest"
+	"github.com/manzanit0/athenaeum/internal/catalogue/cataloguetest"
 	"github.com/manzanit0/athenaeum/internal/convert"
 	"github.com/manzanit0/athenaeum/internal/covers"
 	"github.com/manzanit0/athenaeum/internal/device"
@@ -31,6 +32,8 @@ import (
 	"github.com/manzanit0/athenaeum/internal/store"
 	"github.com/manzanit0/athenaeum/internal/testbin"
 	"github.com/manzanit0/athenaeum/internal/vault"
+	"github.com/manzanit0/athenaeum/internal/web"
+	"github.com/manzanit0/athenaeum/internal/web/webtest"
 )
 
 // sample is the book uploaded by the tests.
@@ -96,10 +99,12 @@ func newEnv(t *testing.T) *env {
 	}
 	e.covers = &coverStub{images: [][]byte{coverFound, coverOther}}
 	srv := &api.Server{
-		Store:   st,
-		Library: lib,
-		Covers:  &covers.Finder{Sources: []covers.Source{e.covers}},
-		Tools:   e.tools,
+		Store:     st,
+		Library:   lib,
+		Covers:    &covers.Finder{Sources: []covers.Source{e.covers}},
+		Catalogue: cataloguetest.Catalogue(),
+		Web:       func(string) web.Research { return webtest.Web{} },
+		Tools:     e.tools,
 		Kindle: device.New(func() string {
 			path, _ := st.Setting(api.SettingKindlePath, e.kindle)
 			return path

@@ -1,16 +1,33 @@
-import { type FormEvent, Fragment, useEffect, useId, useState } from "react";
-import { api, type Book, type DeviceStatus, downloadUrl, type Metadata, warningsOf } from "../api";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  api,
+  type Book,
+  coverUrl,
+  type DetailField,
+  type DetailsOutlook,
+  type DeviceStatus,
+  downloadUrl,
+  type Gaps,
+  type Metadata,
+  type SuggestedDetails,
+  type Suggestion,
+  warningsOf,
+} from "../api";
 import { CategoryPicker } from "../CategoryPicker";
 import { Cover } from "../Cover";
 import { CoverFinder } from "../CoverFinder";
-import { byline, bytes, count, languageName, monthNames, publishedOn, splitList } from "../format";
+import { categoriesOf, fieldNames, KeyForm, readFrom, shownDetail, SuggestDetails, SuggestionList, Trail, useDetailsJob } from "../Gaps";
+import { byline, bytes, count, dollars, languageName, monthNames, publishedOn, splitList } from "../format";
 import { useLoad } from "../hooks";
 import { useNotices } from "../notices";
 import { Link, navigate } from "../router";
 import { useAdmin } from "../session";
 import { blank, shelfHref, viewHref } from "../shelf";
 import { usable, useSystem } from "../system";
-import { Button, buttonClass, Confirm, Field, Problem, Section, TextArea } from "../ui";
+import { Button, buttonClass, Confirm, Field, markedClass, Problem, Section, TextArea } from "../ui";
+
+/** Stands in for asking what a book is missing when nothing is offered for it. */
+const noGaps = async (): Promise<Gaps | undefined> => undefined;
 
 /** Stands in for asking about the Kindle when the person may not use it. */
 const noDevice = async (): Promise<DeviceStatus | undefined> => undefined;
@@ -45,6 +62,33 @@ function draftOf(book: Book): Draft {
     day: String(Number(book.published.split("-")[2] ?? "") || ""),
     description: book.description,
   };
+}
+
+/** Returns the form values that hold the given detail with the given value. */
+function draftPart(field: DetailField, value: string): Partial<Draft> {
+  if (field !== "published") {
+    return { [field]: value };
+  }
+  const [year = "", month = "", day = ""] = value.split("-");
+  return { year, month: String(Number(month) || ""), day: String(Number(day) || "") };
+}
+
+/** A value the check of the details put into the form: what the field held before, and where the value is from. */
+interface Applied {
+  before: Partial<Draft>;
+  note: string;
+  /** The categories the book was filed under before, when the value is its categories. */
+  tags?: string[];
+}
+
+/** Says which details the check found to be right, as a sentence, or nothing when there are none. */
+function matchSentence(matches: DetailField[]): string {
+  const names = matches.map((field) => fieldNames[field].toLowerCase());
+  if (names.length === 0) {
+    return "";
+  }
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `The ${list} ${names.length === 1 ? "matches" : "match"} the book.`;
 }
 
 /**
@@ -95,10 +139,12 @@ function metadataOf(draft: Draft, tags: string[]): Metadata {
 function PublishedField({
   draft,
   problem,
+  note = "",
   onChange,
 }: {
   draft: Draft;
   problem: string;
+  note?: string;
   onChange: (part: Partial<Draft>) => void;
 }) {
   const id = useId();
@@ -121,7 +167,7 @@ function PublishedField({
             placeholder="2019"
             value={draft.year}
             onChange={(event) => onChange({ year: digits(event.target.value, 4) })}
-            className={`${part} ${edge} w-[5.25rem]`}
+            className={`${part} ${note && !problem ? markedClass : edge} w-[5.25rem]`}
           />
         </div>
         <div className="min-w-0 w-[11rem]">
@@ -163,7 +209,7 @@ function PublishedField({
         </p>
       ) : (
         <p id={`${id}-hint`} className="mt-1 text-[0.87rem] text-soft">
-          The year alone is enough.
+          {note || "The year alone is enough."}
         </p>
       )}
     </fieldset>
@@ -173,15 +219,28 @@ function PublishedField({
 /**
  * The form that edits a book's metadata. It tells its page whether it
  * holds changes that have not been saved.
+ *
+ * Beside its heading it offers to check the details against the book:
+ * the first and last pages are read and the book is looked up, and
+ * what differs is listed above the form, each value with where it is
+ * from. The ones that are ticked go into the form, marked and with
+ * what they took the place of, and are saved or dropped with the rest
+ * of the form. Values for empty fields start ticked; values that would
+ * replace what is written down do not. outlook says what the check
+ * would cost, and is missing while that is not known.
  */
 function DetailsForm({
   book,
+  outlook,
   onSaved,
   onDirty,
+  onKeySaved,
 }: {
   book: Book;
+  outlook?: DetailsOutlook;
   onSaved: (book: Book) => void;
   onDirty: (dirty: boolean) => void;
+  onKeySaved: () => void;
 }) {
   const { notify, attempt } = useNotices();
   const [draft, setDraft] = useState(() => draftOf(book));
@@ -191,10 +250,91 @@ function DetailsForm({
   const problem = dateProblem(draft);
   const library = useLoad(() => api.facets(blank), [book]);
   const dirty = JSON.stringify([draft, tags]) !== JSON.stringify([draftOf(book), book.tags]);
+  // What the check found, until it is put into the form or discarded.
+  const [found, setFound] = useState<SuggestedDetails>();
+  const [skipped, setSkipped] = useState<DetailField[]>([]);
+  // What the check said when it found nothing to change.
+  const [verdict, setVerdict] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [applied, setApplied] = useState<Partial<Record<DetailField, Applied>>>({});
+  const check = useDetailsJob(book.id, "check", (details, trouble) => {
+    if (!details) {
+      notify(trouble || "The details could not be checked.", "error");
+      return;
+    }
+    if (details.suggestions.length === 0) {
+      setVerdict(matchSentence(details.matches) || "Nothing in the book, the catalogues or on the web could be checked against.");
+      return;
+    }
+    setFound(details);
+    setSkipped(details.suggestions.filter((suggestion) => suggestion.replaces).map((suggestion) => suggestion.field));
+  });
   useEffect(() => {
     setDraft(draftOf(book));
     setTags(book.tags);
+    setApplied({});
   }, [book]);
+  const startCheck = () => {
+    if (!outlook?.configured) {
+      setAsking(true);
+      return;
+    }
+    setVerdict("");
+    setFound(undefined);
+    attempt(async () => check.follow(await api.checkDetails(book.id)));
+  };
+  const chosen = found?.suggestions.filter((suggestion) => !skipped.includes(suggestion.field)) ?? [];
+  const use = (suggestions: Suggestion[]) => {
+    let next = draft;
+    const marks = { ...applied };
+    for (const { field, value, source, replaces } of suggestions) {
+      // Categories are kept beside the form values, and are put back the same way.
+      if (field === "categories") {
+        marks[field] = { before: {}, note: `Was empty · ${source}`, tags: marks[field]?.tags ?? tags };
+        setTags(categoriesOf(value));
+        continue;
+      }
+      const part = draftPart(field, value);
+      const before = Object.fromEntries(Object.keys(part).map((key) => [key, next[key as keyof Draft]])) as Partial<Draft>;
+      const was = replaces ? `Was “${shownDetail(field, replaces)}”` : "Was empty";
+      marks[field] = { before: marks[field]?.before ?? before, note: `${was} · ${source}` };
+      next = { ...next, ...part };
+    }
+    setDraft(next);
+    setApplied(marks);
+    setFound(undefined);
+  };
+  const takeOut = () => {
+    setDraft(Object.values(applied).reduce((next, mark) => ({ ...next, ...mark.before }), draft));
+    if (applied.categories?.tags) {
+      setTags(applied.categories.tags);
+    }
+    setApplied({});
+  };
+  const marks = Object.keys(applied).length;
+  const mark = (field: DetailField, hint?: string) => ({ marked: Boolean(applied[field]), hint: applied[field]?.note ?? hint });
+  const aside = check.running ? (
+    <span role="status">{check.progress?.now ?? "Reading the book"}…</span>
+  ) : marks > 0 ? (
+    <>
+      {count(marks, "detail")} from the check, not saved yet ·{" "}
+      <button type="button" onClick={takeOut} className="rounded-sm text-ink underline underline-offset-4 hover:text-ribbon-deep">
+        Take them out
+      </button>
+    </>
+  ) : found ? null : (
+    <>
+      {verdict && <span role="status">{verdict} </span>}
+      {outlook && (
+        <>
+          <button type="button" onClick={startCheck} className="rounded-sm text-ink underline underline-offset-4 hover:text-ribbon-deep">
+            {verdict ? "Check again" : "Check details with Claude"}
+          </button>
+          {outlook.configured && !verdict && ` · about ${dollars((outlook.cost_low + outlook.cost_high) / 2)}`}
+        </>
+      )}
+    </>
+  );
   useEffect(() => onDirty(dirty), [dirty]);
   const bind = (key: keyof Draft) => ({
     value: draft[key],
@@ -214,31 +354,73 @@ function DetailsForm({
     setSaving(false);
   };
   return (
+    <Section title="Details" aside={aside && <p className="text-[0.93rem] text-soft">{aside}</p>}>
+      {asking && !outlook?.configured && (
+        <div className="mb-8">
+          <KeyForm
+            onSaved={() => {
+              setAsking(false);
+              onKeySaved();
+            }}
+          />
+        </div>
+      )}
+      {found && (
+        <section aria-label="What the check found" className="mb-9 max-w-[62ch]">
+          <p className="text-soft">
+            {readFrom(found)} {matchSentence(found.matches)} Nothing is changed yet.
+          </p>
+          <SuggestionList suggestions={found.suggestions} skipped={skipped} onSkipped={setSkipped} />
+          <Trail steps={found.steps} />
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            <Button variant="primary" onClick={() => use(chosen)} disabled={chosen.length === 0}>
+              Use {count(chosen.length, "detail")} in the form
+            </Button>
+            {skipped.length > 0 && (
+              <Button variant="quiet" onClick={() => setSkipped([])}>
+                Tick all
+              </Button>
+            )}
+            <Button variant="quiet" onClick={() => setFound(undefined)}>
+              Discard
+            </Button>
+          </div>
+        </section>
+      )}
     <form onSubmit={save} className="grid gap-x-5 gap-y-4 sm:grid-cols-6">
-      <Field label="Title" required className="sm:col-span-6" {...bind("title")} />
-      <Field label="Authors" hint="Separate several authors with commas." className="sm:col-span-6" {...bind("authors")} />
+      <Field label="Title" required className="sm:col-span-6" {...bind("title")} {...mark("title")} />
+      <Field label="Authors" className="sm:col-span-6" {...bind("authors")} {...mark("authors", "Separate several authors with commas.")} />
       <Field label="Series" className="sm:col-span-4" {...bind("series")} />
       <Field label="Number in series" inputMode="decimal" className="sm:col-span-2" {...bind("seriesIndex")} />
-      <Field label="Publisher" className="sm:col-span-6" {...bind("publisher")} />
-      <PublishedField draft={draft} problem={checked ? problem : ""} onChange={(part) => setDraft({ ...draft, ...part })} />
-      <Field label="Language" placeholder="en" className="sm:col-span-2" {...bind("language")} />
-      <Field label="ISBN" className="sm:col-span-4" {...bind("isbn")} />
+      <Field label="Publisher" className="sm:col-span-6" {...bind("publisher")} {...mark("publisher")} />
+      <PublishedField
+        draft={draft}
+        problem={checked ? problem : ""}
+        note={applied.published?.note}
+        onChange={(part) => setDraft({ ...draft, ...part })}
+      />
+      <Field label="Language" placeholder="en" className="sm:col-span-2" {...bind("language")} {...mark("language")} />
+      <Field label="ISBN" className="sm:col-span-4" {...bind("isbn")} {...mark("isbn")} />
       <CategoryPicker value={tags} known={library.data?.tags ?? []} onChange={setTags} />
-      <TextArea label="Description" className="sm:col-span-6" {...bind("description")} />
+      {applied.categories && <p className="-mt-3 text-[0.87rem] text-soft sm:col-span-6">{applied.categories.note}</p>}
+      <TextArea label="Description" className="sm:col-span-6" {...bind("description")} {...mark("description")} />
       <div className="sm:col-span-6">
         <Button type="submit" variant="primary" disabled={saving}>
           {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </form>
+    </Section>
   );
 }
 
 /**
  * What is known about a book, as text: its description and the details
- * that are filled in.
+ * that are filled in. When the details are worth looking up, suggest
+ * is the offer to: it ends the sentence that says nothing is known, or
+ * follows what is.
  */
-function About({ book }: { book: Book }) {
+function About({ book, suggest }: { book: Book; suggest?: (lead?: string) => ReactNode }) {
   const series = book.series && book.series_index ? `${book.series}, book ${book.series_index}` : book.series;
   const facts = [
     ["Series", series],
@@ -248,10 +430,15 @@ function About({ book }: { book: Book }) {
     ["ISBN", book.isbn],
   ].filter(([, value]) => value);
   if (!book.description && facts.length === 0) {
-    return <p className="mb-10 text-soft">Nothing has been written down about this book yet.</p>;
+    return suggest ? (
+      suggest(nothingKnown)
+    ) : (
+      <p className="mb-10 text-soft">{nothingKnown}</p>
+    );
   }
   return (
-    <div className="mb-10">
+    <>
+    <div className={suggest ? "mb-6" : "mb-10"}>
       {book.description && (
         <p className="max-w-[62ch] whitespace-pre-line text-[1.06rem] leading-relaxed">{book.description}</p>
       )}
@@ -266,8 +453,13 @@ function About({ book }: { book: Book }) {
         </dl>
       )}
     </div>
+    {suggest?.()}
+    </>
   );
 }
+
+/** What the page says of a book with no description and no details. */
+const nothingKnown = "Nothing has been written down about this book yet.";
 
 /**
  * What to do with the files the library only keeps. A Pages document
@@ -288,9 +480,20 @@ function KeptNote({ formats }: { formats: string[] }) {
 /**
  * The list of a book's files, each of which can be downloaded. While
  * the book is being edited, files can also be removed, converted and
- * added.
+ * added. A book that has no EPUB, and files one can be made from, says
+ * so in a last row that offers to make one: epub says how.
  */
-function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onChanged: (book?: Book) => void }) {
+function Files({
+  book,
+  editing,
+  epub = "",
+  onChanged,
+}: {
+  book: Book;
+  editing: boolean;
+  epub?: Gaps["epub"];
+  onChanged: (book?: Book) => void;
+}) {
   const system = useSystem();
   const { notify, track, attempt } = useNotices();
   const builtIn = (target: string) =>
@@ -323,6 +526,30 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
         },
       });
     });
+  // How the missing EPUB is made: by the language model once converting has found the pages to be scans.
+  const how = epub && scanned ? "restore" : epub;
+  const [making, setMaking] = useState(false);
+  const make = () =>
+    attempt(async () => {
+      setMaking(true);
+      const job = await api.convert(book.id, "epub");
+      track(job, {
+        done: "Made an EPUB",
+        onDone: async (finished) => {
+          setScanned(finished.status === "failed" && finished.error.includes("look like scans"));
+          onChanged();
+          if (finished.status !== "done" || book.formats.some((file) => file.format === "azw3")) {
+            setMaking(false);
+            return;
+          }
+          // The Kindle wants an AZW3, so one is made from the new EPUB.
+          await attempt(async () =>
+            track(await api.convert(book.id, "azw3"), { done: "Made an AZW3 for the Kindle", onDone: () => onChanged() }),
+          );
+          setMaking(false);
+        },
+      });
+    }).then((started) => started || setMaking(false));
   const remove = (format: string) =>
     attempt(async () => {
       onChanged(await api.deleteFormat(book.id, format));
@@ -357,6 +584,22 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
             )}
           </li>
         ))}
+        {!editing && how && (
+          <li className="flex flex-wrap items-center gap-x-5 gap-y-1 py-3">
+            <span className="w-14 font-semibold text-soft">EPUB</span>
+            <span className="min-w-0 flex-1 text-soft">{making ? "Being made…" : "None yet."}</span>
+            {how === "convert" && !making && (
+              <button type="button" onClick={make} className="rounded-sm underline underline-offset-4 hover:text-ribbon-deep">
+                Make one
+              </button>
+            )}
+            {how === "restore" && (
+              <Link to={`/books/${book.id}/restore`} className="underline underline-offset-4 hover:text-ribbon-deep">
+                Make one with Claude…
+              </Link>
+            )}
+          </li>
+        )}
       </ul>
       {kept.length > 0 && <KeptNote formats={kept.map((file) => file.format)} />}
       {editing && (
@@ -434,9 +677,20 @@ function Files({ book, editing, onChanged }: { book: Book; editing: boolean; onC
  * book that has files opens for reading from its cover, which says so
  * under the pointer, on keyboard focus and always on touch screens.
  * Changing the cover and deleting the book wait for the book to be
- * edited.
+ * edited, except that a book whose cover is missing or too small to
+ * tell says so under it with a link that finds one: gap says which.
  */
-function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; onChanged: (book?: Book) => void }) {
+function Sidebar({
+  book,
+  editing,
+  gap = "",
+  onChanged,
+}: {
+  book: Book;
+  editing: boolean;
+  gap?: Gaps["cover"];
+  onChanged: (book?: Book) => void;
+}) {
   const system = useSystem();
   const { notify, track, attempt } = useNotices();
   const admin = useAdmin();
@@ -445,6 +699,25 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
   const handy = book.formats.find((file) => file.format === "epub") ?? book.formats[0];
   const [confirming, setConfirming] = useState(false);
   const [finding, setFinding] = useState(false);
+  // The cover the book had when the search for another was opened, for taking the change back.
+  const previous = useRef<Promise<Blob | undefined>>(Promise.resolve(undefined));
+  const find = () => {
+    previous.current = book.cover
+      ? fetch(coverUrl(book))
+          .then((response) => (response.ok ? response.blob() : undefined))
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+    setFinding(true);
+  };
+  const putBack = (had: boolean) => () =>
+    attempt(async () => {
+      const image = await previous.current;
+      if (had && !image) {
+        throw new Error("the cover the book had could not be put back");
+      }
+      onChanged(image ? await api.setCover(book.id, image) : await api.removeCover(book.id));
+      notify(had ? "The cover is as it was" : "Cover removed");
+    });
   const connected = device.data?.connected ?? false;
   const openable = usable(book, system);
 
@@ -486,6 +759,17 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
       ) : (
         <Cover book={book} />
       )}
+      {!editing && gap && (
+        <p className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={find}
+            className="rounded-sm text-[0.93rem] text-soft underline underline-offset-4 hover:text-ink"
+          >
+            {gap === "missing" ? "Find a cover" : "Find a better cover"}
+          </button>
+        </p>
+      )}
       <div className="mt-6 flex flex-col gap-2.5">
         {admin && (
           <Button variant="primary" onClick={send} disabled={!connected || !openable}>
@@ -512,7 +796,7 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
         )}
         {editing && (
           <>
-            <Button onClick={() => setFinding(true)}>Find cover online</Button>
+            <Button onClick={find}>Find cover online</Button>
             <label className={`${buttonClass()} cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ribbon`}>
               Upload cover
               <input
@@ -539,11 +823,12 @@ function Sidebar({ book, editing, onChanged }: { book: Book; editing: boolean; o
       {finding && (
         <CoverFinder
           book={book}
+          brief={!editing}
           onClose={() => setFinding(false)}
           onChosen={(next) => {
             setFinding(false);
             onChanged(next);
-            notify("Cover changed");
+            notify("Cover changed", "success", putBack(Boolean(book.cover)));
           }}
         />
       )}
@@ -616,6 +901,11 @@ function FiledUnder({ tags }: { tags: string[] }) {
 export function BookPage({ id, editing }: { id: number; editing: boolean }) {
   const admin = useAdmin();
   const book = useLoad(() => api.book(id), [id]);
+  // What the book is missing, and what looking its details up would cost, is asked for whoever can change it.
+  const asked = admin && Boolean(book.data);
+  const gaps = useLoad(asked ? () => api.gaps(id) : noGaps, [id, asked, book.data?.updated_at, book.data?.formats.length]);
+  // What is missing is offered only while the book is being looked at.
+  const missing = asked && !editing ? gaps.data : undefined;
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const changed = (next?: Book) => (next ? book.set(next) : book.reload());
@@ -684,16 +974,35 @@ export function BookPage({ id, editing }: { id: number; editing: boolean }) {
         )}
       </header>
       <div className="grid gap-x-12 gap-y-10 md:grid-cols-[15rem_minmax(0,1fr)]">
-        <Sidebar book={book.data} editing={editing} onChanged={changed} />
+        <Sidebar book={book.data} editing={editing} gap={missing?.cover} onChanged={changed} />
         <div className="min-w-0">
           {editing ? (
-            <Section title="Details">
-              <DetailsForm book={book.data} onSaved={saved} onDirty={setDirty} />
-            </Section>
+            <DetailsForm
+              book={book.data}
+              outlook={gaps.data?.suggest}
+              onSaved={saved}
+              onDirty={setDirty}
+              onKeySaved={gaps.reload}
+            />
           ) : (
-            <About book={book.data} />
+            <About
+              book={book.data}
+              suggest={
+                missing?.details
+                  ? (lead) => (
+                      <SuggestDetails
+                        book={book.data!}
+                        outlook={missing.suggest}
+                        lead={lead}
+                        onChanged={changed}
+                        onKeySaved={gaps.reload}
+                      />
+                    )
+                  : undefined
+              }
+            />
           )}
-          <Files book={book.data} editing={editing} onChanged={changed} />
+          <Files book={book.data} editing={editing} epub={missing?.epub} onChanged={changed} />
         </div>
       </div>
       <Confirm

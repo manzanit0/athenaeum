@@ -84,6 +84,9 @@ func TestRestoreNeedsAKeyAndTurnsAScannedPDFIntoAnEPUB(t *testing.T) {
 	if _, ok := result.Book.Format("pdf"); !ok {
 		t.Error("the PDF is gone after the restore")
 	}
+	if _, ok := result.Book.Format("azw3"); !ok {
+		t.Errorf("no AZW3 was made from the restored EPUB: %+v", result.Book.Formats)
+	}
 
 	var after outlook
 	e.do("GET", path, nil, http.StatusOK, &after)
