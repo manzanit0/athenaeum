@@ -35,6 +35,9 @@ type Book struct {
 	Tags []string
 	// Cover is an encoded cover image; nil builds a book without one.
 	Cover []byte
+	// ASIN is the identifier a MOBI declares for the Kindle, as books
+	// bought from Amazon do; empty builds one that declares none.
+	ASIN string
 	// Chapters names the chapters of an EPUB; empty builds a single
 	// chapter called "Chapter 1".
 	Chapters []string
@@ -254,6 +257,10 @@ func mobiEXTH(b Book) []byte {
 		add(105, []byte(tag))
 	}
 	add(524, []byte(b.Language))
+	if b.ASIN != "" {
+		add(113, []byte(b.ASIN))
+		add(501, []byte("EBOK"))
+	}
 	if b.Cover != nil {
 		add(201, []byte{0, 0, 0, 0})
 	}

@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"image/color"
 	"net/http"
 	"net/url"
 	"os"
@@ -184,33 +185,120 @@ func TestDeviceBooksStayLinked(t *testing.T) {
 	}
 }
 
-// TestSendMakesACoverForABookWithoutOne checks that a book the library
-// has no cover for is shown on the Kindle by its title and authors.
-func TestSendMakesACoverForABookWithoutOne(t *testing.T) {
-	e := newEnv(t)
-	thumbnails := filepath.Join(e.kindle, "system", "thumbnails")
-	if err := os.MkdirAll(filepath.Dir(thumbnails), 0o755); err != nil {
-		t.Fatal(err)
+// thumbnailsOn returns the pictures the Kindle of e holds for its books.
+func thumbnailsOn(e *env) [][]byte {
+	e.t.Helper()
+	found, _ := filepath.Glob(filepath.Join(e.kindle, "system", "thumbnails", "thumbnail_*_portrait.jpg"))
+	var pictures [][]byte
+	for _, file := range found {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		pictures = append(pictures, data)
 	}
-	b := e.importFile("tides.epub", booktest.EPUB(booktest.Book{Title: "Tides", Author: "Ines Marlow"}))
-	if b.Cover != "" {
-		t.Fatalf("a book imported without a cover has %q", b.Cover)
-	}
-	e.send(b.ID)
+	return pictures
+}
 
-	found, _ := filepath.Glob(filepath.Join(thumbnails, "thumbnail_*_portrait.jpg"))
-	if len(found) != 1 {
-		t.Fatalf("thumbnails = %v, want one", found)
+// TestSendShowsTheRightCover checks the picture a book is shown with on
+// the Kindle, for every way a book gets there: the cover the library has
+// for it and, when it has none, a cover made of its title and authors.
+// A file the Kindle cannot match a picture to gets none either way.
+func TestSendShowsTheRightCover(t *testing.T) {
+	const title, author = "Tides", "Ines Marlow"
+	book := booktest.Book{Title: title, Author: author}
+	convert := func(e *env, id int64) {
+		var job store.Job
+		e.do("POST", "/api/books/"+itoa(id)+"/convert", map[string]string{"to": "azw3"}, http.StatusAccepted, &job)
+		e.wait(job)
 	}
-	got, err := os.ReadFile(found[0])
-	if err != nil {
-		t.Fatal(err)
+	routes := []struct {
+		name string
+		// arrive imports the book and brings it to the state it is sent in.
+		arrive func(e *env) store.Book
+		// format is the format asked for, or empty for the default.
+		format string
+		// converted says whether sending converts the book.
+		converted bool
+		// shown says whether the Kindle can show a picture for the file.
+		shown bool
+	}{
+		{"an EPUB, converted on the way", func(e *env) store.Book {
+			return e.importFile("tides.epub", booktest.EPUB(book))
+		}, "", true, true},
+		{"a Word document, converted on the way", func(e *env) store.Book {
+			return e.importFile("tides.docx", booktest.DOCX(book))
+		}, "", true, true},
+		{"a PDF, converted when an AZW3 is asked for", func(e *env) store.Book {
+			return e.importFile("tides.pdf", booktest.TextPDF(book))
+		}, "azw3", true, true},
+		{"an AZW3 converted earlier, sent as it is", func(e *env) store.Book {
+			b := e.importFile("tides.epub", booktest.EPUB(book))
+			convert(e, b.ID)
+			return b
+		}, "", false, true},
+		{"a MOBI that names itself to the Kindle, sent as it is", func(e *env) store.Book {
+			return e.importFile("tides.mobi", booktest.MOBI(booktest.Book{Title: title, Author: author, ASIN: "B00TIDES01"}))
+		}, "", false, true},
+		{"a PDF, sent as it is", func(e *env) store.Book {
+			return e.importFile("tides.pdf", booktest.PDF(book))
+		}, "", false, false},
+		{"a MOBI that does not, sent as it is", func(e *env) store.Book {
+			return e.importFile("tides.mobi", booktest.MOBI(book))
+		}, "", false, false},
 	}
-	want, err := device.EncodeThumbnail(azw3.TitleCover("Tides", []string{"Ines Marlow"}))
-	if err != nil {
-		t.Fatal(err)
+	covers := []struct {
+		name string
+		// own is the cover given to the book in the library, or nil.
+		own []byte
+	}{
+		{"without a cover", nil},
+		{"with a cover", booktest.PNG(color.RGBA{B: 255, A: 255})},
 	}
-	if !bytes.Equal(got, want) {
-		t.Error("the thumbnail is not the cover made of the title and the author")
+	for _, route := range routes {
+		for _, cover := range covers {
+			t.Run(route.name+", "+cover.name, func(t *testing.T) {
+				e := newEnv(t)
+				if err := os.MkdirAll(filepath.Join(e.kindle, "system"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				b := route.arrive(e)
+				want := azw3.TitleCover(title, []string{author})
+				if cover.own != nil {
+					e.do("PUT", "/api/books/"+itoa(b.ID)+"/cover", cover.own, http.StatusOK, nil)
+					want = cover.own
+				} else if b.Cover != "" {
+					t.Fatalf("a book imported without a cover has %q", b.Cover)
+				}
+
+				var job store.Job
+				e.do("POST", "/api/device/books", map[string]any{"book_id": b.ID, "format": route.format}, http.StatusAccepted, &job)
+				var sent sentBook
+				if err := json.Unmarshal(e.wait(job).Result, &sent); err != nil {
+					t.Fatal(err)
+				}
+				if sent.Converted != route.converted {
+					t.Fatalf("sent %+v, want converted = %v", sent, route.converted)
+				}
+
+				pictures := thumbnailsOn(e)
+				if !route.shown {
+					if len(pictures) != 0 {
+						t.Fatalf("%d thumbnails for a file the Kindle cannot match one to", len(pictures))
+					}
+					return
+				}
+				if len(pictures) != 1 {
+					t.Fatalf("%d thumbnails, want one", len(pictures))
+				}
+				thumb, err := device.EncodeThumbnail(want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(pictures[0], thumb) {
+					t.Error("the thumbnail is not made from the expected cover")
+				}
+			})
+		}
 	}
 }
